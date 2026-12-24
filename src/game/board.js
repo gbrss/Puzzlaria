@@ -1,5 +1,5 @@
 // La mesa: recorta las piezas, las dibuja y atiende mouse, dedos y bandeja.
-import { W, H, rng, geometry, turned, members, moveTo, rotate, snap, scatter, hint, joinedCount, isComplete } from "../../shared/rules.js";
+import { W, H, rng, geometry, turned, members, moveTo, rotate, settle, scatter, hint, joinedCount, isComplete } from "../../shared/rules.js";
 import { sfx } from "./audio.js";
 
 const TAU = Math.PI * 2;
@@ -179,7 +179,8 @@ export class Board {
 
   hit(x, y) {
     const [wx, wy] = this.world(x, y);
-    const list = this.pieces.filter((p) => !p.tray).sort((a, b) => b.z - a.z);
+    // Lo anclado va al fondo: una pieza suelta encima siempre se puede tomar.
+    const list = this.pieces.filter((p) => !p.tray).sort((a, b) => !!a.fixed - !!b.fixed || b.z - a.z);
     this.cx.save();
     this.cx.setTransform(1, 0, 0, 1, 0, 0);
     const found = list.find((p) => {
@@ -214,6 +215,8 @@ export class Board {
         return;
       }
       let p = this.locked ? null : this.hit(e.clientX, e.clientY);
+      // Tocar lo anclado no hace nada: ni se gira ni se arrastra la mesa.
+      if (p?.fixed) return;
       if (p && this.locks.has(p.g)) p = null;
       this.startDrag(p, e.clientX, e.clientY);
     }, o);
@@ -308,7 +311,7 @@ export class Board {
   }
 
   turn(p) {
-    if (!this.spin || this.locked) return;
+    if (!this.spin || this.locked || p.fixed) return;
     this.selected = p;
     sfx.turn();
     if (this.remote) return this.hooks.onRotate?.(p.i);
@@ -319,11 +322,13 @@ export class Board {
     this.dirty = true;
   }
 
-  /** Solo en modo local: intenta encajar el grupo. */
+  /** Solo en modo local: intenta anclar y encajar el grupo. */
   settle(g) {
-    const result = snap(this.pieces, this.geo.n, g);
-    if (result.joined) this.celebrate(result.g);
-    return result.joined;
+    const result = settle(this.pieces, this.geo.n, g);
+    if (!result.joined && !result.anchored) return false;
+    this.celebrate(result.g);
+    if (result.anchored) sfx.lock();
+    return true;
   }
 
   celebrate(g) {
@@ -361,11 +366,14 @@ export class Board {
   apply(list, { celebrate = false } = {}) {
     if (!this.pieces) return;
     const mine = this.drag?.p ? this.drag.p.g : null;
-    for (const [i, x, y, rot, g] of list) {
+    let anchored = false;
+    for (const [i, x, y, rot, g, fixed] of list) {
       const p = this.pieces[i];
       if (mine !== null && p.g === mine && g === mine) continue;
-      Object.assign(p, { x, y, rot, g });
+      if (fixed && !p.fixed && celebrate !== false) anchored = true;
+      Object.assign(p, { x, y, rot, g, fixed: !!fixed });
     }
+    if (anchored) sfx.lock();
     if (celebrate !== false) this.celebrate(celebrate);
     this.dirty = true;
   }
@@ -381,7 +389,7 @@ export class Board {
     if (on) {
       const size = new Map();
       for (const p of this.pieces) size.set(p.g, (size.get(p.g) || 0) + 1);
-      for (const p of this.pieces) p.tray = size.get(p.g) === 1;
+      for (const p of this.pieces) p.tray = !p.fixed && size.get(p.g) === 1;
     } else {
       const loose = this.pieces.filter((p) => p.tray);
       const copy = this.pieces.map((p) => ({ ...p, tray: false }));
@@ -522,13 +530,13 @@ export class Board {
     const size = new Map();
     for (const p of this.pieces) size.set(p.g, (size.get(p.g) || 0) + 1);
     const held = this.drag?.p?.g;
-    for (const p of [...this.pieces].sort((a, b) => a.z - b.z)) {
+    for (const p of [...this.pieces].sort((a, b) => !!b.fixed - !!a.fixed || a.z - b.z)) {
       if (p.tray) continue;
       const { path, sprite } = this.shapes[p.i];
       const lock = this.locks.get(p.g);
       cx.save();
       cx.translate(p.x, p.y);
-      if (size.get(p.g) === 1 || p.g === held || lock) {
+      if (!p.fixed && (size.get(p.g) === 1 || p.g === held || lock)) {
         const up = p.g === held || lock ? 18 : 7;
         cx.save();
         cx.translate(up * 0.6, up);

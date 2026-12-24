@@ -67,6 +67,7 @@ export function scatter(pieces, n, spin, aspect, rand) {
 /** Mueve todo el grupo de la pieza i para que esa pieza quede en (x, y). */
 export function moveTo(pieces, i, x, y) {
   const p = pieces[i];
+  if (p.fixed) return;
   const dx = x - p.x;
   const dy = y - p.y;
   for (const m of members(pieces, p.g)) {
@@ -77,7 +78,8 @@ export function moveTo(pieces, i, x, y) {
 
 /** Gira el grupo 90° alrededor de la pieza i. */
 export function rotate(pieces, i) {
-  const { x, y, g } = pieces[i];
+  const { x, y, g, fixed } = pieces[i];
+  if (fixed) return;
   for (const m of members(pieces, g)) {
     const [dx, dy] = turned(m.x - x, m.y - y, 1);
     m.x = x + dx;
@@ -103,15 +105,20 @@ export function snap(pieces, n, g, canJoin = () => true) {
       for (const q of pieces) {
         if (q.g === g || q.tray || q.rot !== p.rot || !neighbours(p, q) || !canJoin(q.g)) continue;
         const [ox, oy] = turned((q.c - p.c) * pw, (q.r - p.r) * ph, p.rot);
-        const dx = q.x - ox - p.x;
-        const dy = q.y - oy - p.y;
+        let dx = q.x - ox - p.x;
+        let dy = q.y - oy - p.y;
         if (Math.hypot(dx, dy) > tol) continue;
-        for (const m of members(pieces, g)) {
+        // Lo anclado no se mueve: si es el propio grupo, se acerca el otro.
+        let moving = g, target = q.g;
+        const fixed = p.fixed || q.fixed;
+        if (p.fixed) [moving, target, dx, dy] = [q.g, g, -dx, -dy];
+        for (const m of members(pieces, moving)) {
           m.x += dx;
           m.y += dy;
-          m.g = q.g;
+          m.g = target;
+          if (fixed) m.fixed = true;
         }
-        g = q.g;
+        g = target;
         again = joined = true;
         break;
       }
@@ -121,16 +128,48 @@ export function snap(pieces, n, g, canJoin = () => true) {
   return { joined, g };
 }
 
+/**
+ * Ancla el grupo g al marco si tiene una pieza del borde derecha y en su lugar.
+ * Desde ahí no se mueve ni gira, y lo que se le una queda anclado también.
+ */
+export function anchor(pieces, n, g) {
+  const { cols, rows, pw, ph } = geometry(n);
+  const tol = Math.min(pw, ph) * 0.22;
+  const list = members(pieces, g);
+  if (list.some((p) => p.fixed)) return false;
+  const dx = (p) => (p.c + 0.5) * pw - p.x;
+  const dy = (p) => (p.r + 0.5) * ph - p.y;
+  const p = list.find((m) => !m.tray && !m.rot && (!m.c || !m.r || m.c === cols - 1 || m.r === rows - 1) && Math.hypot(dx(m), dy(m)) <= tol);
+  if (!p) return false;
+  const x = dx(p), y = dy(p);
+  for (const m of list) {
+    m.x += x;
+    m.y += y;
+    m.fixed = true;
+  }
+  return true;
+}
+
+/** Lo que pasa al soltar o girar: anclar si toca el marco y unir las vecinas. */
+export function settle(pieces, n, g, canJoin) {
+  let anchored = anchor(pieces, n, g);
+  const result = snap(pieces, n, g, canJoin);
+  anchored = anchor(pieces, n, result.g) || anchored;
+  if (anchored) snap(pieces, n, result.g, canJoin);
+  return { g: result.g, joined: result.joined, anchored };
+}
+
 /** Pista: trae una vecina al grupo más grande. Devuelve el grupo resultante o null. */
 export function hint(pieces, n, canUse = () => true) {
   const { pw, ph } = geometry(n);
   const size = new Map();
   for (const p of pieces) size.set(p.g, (size.get(p.g) || 0) + 1);
-  const bases = [...pieces].filter((p) => !p.tray && canUse(p.g)).sort((a, b) => size.get(b.g) - size.get(a.g));
+  const bases = [...pieces].filter((p) => !p.tray && canUse(p.g)).sort((a, b) => !!b.fixed - !!a.fixed || size.get(b.g) - size.get(a.g));
   const list = bases.length ? bases : [pieces[0]];
-  for (const p of list) {
-    const q = pieces.find((o) => o.g !== p.g && canUse(o.g) && neighbours(p, o));
+  for (let p of list) {
+    let q = pieces.find((o) => o.g !== p.g && canUse(o.g) && neighbours(p, o));
     if (!q) continue;
+    if (q.fixed && !p.fixed) [p, q] = [q, p];
     p.tray = false;
     const turns = (p.rot - q.rot + 4) & 3;
     const { x: qx, y: qy, g: qg } = q;
@@ -141,17 +180,52 @@ export function hint(pieces, n, canUse = () => true) {
       m.y = p.y + oy + dy;
       m.rot = (m.rot + turns) & 3;
       m.tray = false;
+      if (p.fixed) m.fixed = true;
     }
-    return snap(pieces, n, qg, canUse).g;
+    return settle(pieces, n, qg, canUse).g;
   }
   return null;
 }
 
-/** Cantidad de piezas que ya están unidas a alguna otra. */
+/** Cantidad de piezas ya armadas: unidas a otra o ancladas al marco. */
 export function joinedCount(pieces) {
   const size = new Map();
   for (const p of pieces) size.set(p.g, (size.get(p.g) || 0) + 1);
-  return [...size.values()].reduce((sum, v) => sum + (v > 1 ? v : 0), 0);
+  return pieces.reduce((sum, p) => sum + (size.get(p.g) > 1 || p.fixed ? 1 : 0), 0);
 }
 
 export const isComplete = (pieces) => pieces.every((p) => p.g === pieces[0].g);
+
+/** Activa o quita el giro sin deshacer lo armado. */
+export function setSpin(pieces, spin, rand = Math.random) {
+  for (const g of new Set(pieces.map((p) => p.g))) {
+    const list = members(pieces, g);
+    if (spin) {
+      // Solo se giran las sueltas: los bloques ya armados quedan derechos.
+      if (list.length === 1 && !list[0].fixed) list[0].rot = Math.floor(rand() * 4);
+      continue;
+    }
+    const turns = (4 - list[0].rot) & 3;
+    if (!turns) continue;
+    // Cada bloque se endereza sobre su propio centro, para que no salte de lugar.
+    const xs = list.map((p) => p.x), ys = list.map((p) => p.y);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    for (const m of list) {
+      const [dx, dy] = turned(m.x - cx, m.y - cy, turns);
+      m.x = cx + dx;
+      m.y = cy + dy;
+      m.rot = 0;
+    }
+  }
+}
+
+/** Resultado de una votación: gana con más de la mitad de los conectados. */
+export function tally(votes, online) {
+  const ids = [...new Set(online)];
+  const yes = ids.filter((id) => votes[id] === true).length;
+  const no = ids.filter((id) => votes[id] === false).length;
+  const need = Math.floor(ids.length / 2) + 1;
+  const result = !ids.length || ids.length - no < need ? "no" : yes >= need ? "yes" : null;
+  return { yes, no, need, result };
+}

@@ -9,6 +9,7 @@ import Base from "../layouts/Base.astro";
     <div class="title"><b id="name">Puzzlaria</b><small id="sub"></small></div>
     <span id="time">0:00</span>
     <span id="count"></span>
+    <button class="ico" id="chatBtn" aria-label="Chat de la sala" aria-expanded="false" hidden>💬<i id="c-badge" hidden></i></button>
     <button class="ico" id="sound" aria-label="Sonido">♪</button>
     <button class="ico" id="full" aria-label="Pantalla completa">⛶</button>
   </header>
@@ -22,6 +23,7 @@ import Base from "../layouts/Base.astro";
     <button id="fit">Centrar</button>
     <button id="turn">Girar</button>
     <button id="trayBtn">Bandeja</button>
+    <button id="voteBtn" hidden>Cambiar</button>
   </nav>
   <div id="tray" class="glass" hidden></div>
   <img id="peek" alt="Imagen completa" hidden />
@@ -55,8 +57,55 @@ import Base from "../layouts/Base.astro";
           <button class="btn gold wide" id="l-start">Empezar la partida</button>
         </div>
         <p class="muted wait" id="l-wait">Esperando a que el anfitrión empiece…</p>
+        <div id="l-chat"></div>
       </div>
     </div>
+  </section>
+
+  <aside id="chat" class="glass" hidden>
+    <header>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="msg">Chat</button>
+        <button type="button" role="tab" data-tab="e">Emojis</button>
+        <button type="button" role="tab" data-tab="s">Stickers</button>
+      </div>
+      <button class="ico" id="c-close" aria-label="Cerrar chat">✕</button>
+    </header>
+    <div class="pane" id="pane-msg">
+      <ol id="c-list" aria-live="polite"></ol>
+      <form id="c-form">
+        <input id="c-text" maxlength="200" placeholder="Escribe un mensaje" aria-label="Mensaje" autocomplete="off" enterkeyhint="send" />
+        <button class="btn gold" aria-label="Enviar">➤</button>
+      </form>
+    </div>
+    <div class="pane" id="pane-react" hidden>
+      <div id="rx-to" role="group" aria-label="Para quién"></div>
+      <div id="rx-grid"></div>
+    </div>
+  </aside>
+  <div id="reactions" aria-live="polite"></div>
+  <button id="bubble" class="glass" hidden><b></b><span></span></button>
+
+  <section id="propose" class="glass" hidden aria-label="Proponer un cambio">
+    <h2>Cambiar la partida</h2>
+    <p class="muted">Todos votan. Cambiar las piezas arma de nuevo; el giro no borra el avance.</p>
+    <div class="seg" id="p-n" role="group" aria-label="Piezas"><button value="12">12</button><button value="24">24</button><button value="48">48</button><button value="96">96</button></div>
+    <div class="seg" id="p-spin" role="group" aria-label="Giro"><button value="1">Con giro</button><button value="0">Sin giro</button></div>
+    <div class="row">
+      <button class="btn" id="p-cancel">Cancelar</button>
+      <button class="btn gold" id="p-send">Poner a votación</button>
+    </div>
+  </section>
+
+  <section id="vote" class="glass" hidden aria-live="polite">
+    <p><b id="v-who"></b> propone <strong id="v-what"></strong></p>
+    <small class="muted" id="v-note"></small>
+    <div class="v-row">
+      <button class="btn gold" id="v-yes">Sí</button>
+      <button class="btn" id="v-no">No</button>
+      <span id="v-count"></span>
+    </div>
+    <u><i id="v-time"></i></u>
   </section>
 
   <div id="countdown" hidden><span></span></div>
@@ -129,5 +178,90 @@ import Base from "../layouts/Base.astro";
   #r-rank { display: flex; gap: 8px; margin-top: 10px; }
   #r-list { list-style: none; text-align: left; } #r-list:not(:empty) { margin-top: 8px; }
   #r-list li { display: flex; gap: 12px; padding: 7px 4px; border-top: 1px solid var(--line); font-weight: 700; font-variant-numeric: tabular-nums; } #r-list b { width: 26px; color: var(--gold); } #r-list span { flex: 1; }
+  #chatBtn { position: relative; }
+  #c-badge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--rose); color: #fff; font: 800 11px/18px var(--body); animation: pop 0.3s; }
+  #chat { position: absolute; z-index: 9; top: calc(68px + env(safe-area-inset-top)); right: 10px; width: 310px; height: min(440px, calc(100% - 150px)); display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 22px; text-align: left; animation: pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  #chat header { display: flex; align-items: center; justify-content: space-between; padding-left: 6px; }
+  #c-close { width: 32px; height: 32px; font-size: 13px; }
+  .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(10, 8, 26, 0.55); }
+  .tabs button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--soft); font: 800 13px var(--body); cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--gold); color: #241a05; }
+  .tabs button.new::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--rose); vertical-align: middle; }
+  .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  #rx-to { display: flex; flex: none; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+  #rx-to button { display: flex; flex: none; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--ink); font: 700 12.5px var(--body); cursor: pointer; }
+  #rx-to button[aria-pressed="true"] { border-color: var(--gold); background: rgba(242, 184, 75, 0.18); }
+  #rx-to i { width: 9px; height: 9px; border-radius: 50%; }
+  #rx-grid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 6px; scrollbar-width: thin; }
+  #rx-grid.e { grid-template-columns: repeat(5, 1fr); } #rx-grid.s { grid-template-columns: repeat(3, 1fr); }
+  #rx-grid button { display: grid; place-items: center; min-width: 0; min-height: 52px; padding: 2px; border: 0; border-radius: 14px; background: rgba(246, 241, 231, 0.07); font-size: 28px; cursor: pointer; transition: transform 0.15s, background 0.15s; }
+  #rx-grid button:hover { transform: translateY(-2px) scale(1.05); background: rgba(246, 241, 231, 0.15); } #rx-grid button:active { transform: scale(0.93); }
+  #rx-grid canvas { max-width: 100%; height: auto !important; aspect-ratio: 1; }
+  #c-list { list-style: none; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; padding: 2px; scrollbar-width: thin; user-select: text; -webkit-user-select: text; }
+  #c-list li { align-self: flex-start; max-width: 88%; padding: 6px 11px; border-radius: 14px 14px 14px 5px; background: rgba(246, 241, 231, 0.09); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; animation: pop 0.25s; }
+  #c-list li b { display: block; font-size: 11.5px; }
+  #c-list li.mine { align-self: flex-end; border-radius: 14px 14px 5px 14px; background: linear-gradient(120deg, rgba(255, 217, 138, 0.28), rgba(242, 184, 75, 0.2)); }
+  #c-list li.sys { align-self: center; padding: 2px 8px; background: none; color: var(--soft); font-size: 12px; text-align: center; }
+  #c-list:empty::before { content: "Aún no hay mensajes. ¡Saluda!"; margin: auto; color: var(--soft); font-size: 13px; }
+  #c-form { display: flex; gap: 6px; } #c-form input { min-height: 42px; border-radius: 999px; } #c-form .btn { min-height: 42px; padding: 0 16px; }
+  #chat.inline { position: static; width: 100%; height: 320px; margin-top: 14px; background: rgba(10, 8, 26, 0.45); box-shadow: none; animation: none; }
+  #chat.inline #c-close { display: none; }
+  #bubble { position: absolute; z-index: 7; top: calc(68px + env(safe-area-inset-top)); right: 10px; max-width: min(300px, calc(100vw - 20px)); padding: 9px 14px; border-radius: 16px 4px 16px 16px; color: var(--ink); font: 600 13.5px var(--body); text-align: left; overflow-wrap: anywhere; cursor: pointer; animation: pop 0.3s; }
+  #bubble b { margin-right: 6px; }
+  #propose, #vote { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; border-radius: 22px; }
+  /* Van encima de las piezas: fondo casi opaco para que se lean. */
+  #chat:not(.inline), #propose, #vote, #bubble { background: rgba(28, 24, 56, 0.96); }
+  #propose { z-index: 6; bottom: calc(70px + env(safe-area-inset-bottom)); width: min(380px, calc(100vw - 16px)); padding: 16px; animation: up 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  #propose h2 { font-size: 21px; margin-bottom: 4px; } #propose .row { margin-bottom: 0; }
+  .seg { display: flex; gap: 4px; margin-top: 10px; padding: 4px; border-radius: 999px; background: rgba(10, 8, 26, 0.55); }
+  .seg button { flex: 1; min-height: 40px; border: 0; border-radius: 999px; background: none; color: var(--soft); font: 800 14px var(--body); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--gold); color: #241a05; }
+  #vote { z-index: 6; top: calc(68px + env(safe-area-inset-top)); width: min(360px, calc(100vw - 16px)); padding: 12px 14px 10px; font-size: 14.5px; border-color: rgba(242, 184, 75, 0.55); animation: drop 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  @keyframes drop { from { opacity: 0; transform: translate(-50%, -18px); } }
+  #vote strong { color: var(--gold); } #v-note { display: block; font-size: 12px; }
+  .v-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0; }
+  .v-row .btn { min-height: 40px; min-width: 76px; } .v-row .btn[aria-pressed="false"] { opacity: 0.45; }
+  .v-row .btn[aria-pressed="true"] { background: var(--mint); color: #06241d; border-color: transparent; }
+  #v-count { min-width: 82px; color: var(--soft); font-size: 12.5px; font-weight: 700; }
+  #vote u { display: block; height: 4px; border-radius: 4px; background: rgba(246, 241, 231, 0.12); overflow: hidden; }
+  #vote u i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--rose), var(--gold)); transform-origin: left; }
+  @media (max-width: 760px) {
+    #chat:not(.inline) { left: 8px; right: 8px; top: calc(62px + env(safe-area-inset-top)); width: auto; height: min(52dvh, 420px); }
+    #vote { top: calc(112px + env(safe-area-inset-top)); }
+    #bubble { top: calc(112px + env(safe-area-inset-top)); }
+  }
+  /* ---------- reacciones que llegan ---------- */
+  #reactions { position: absolute; z-index: 10; left: 0; right: 0; bottom: calc(180px + env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: flex-end; gap: 6px; pointer-events: none; }
+  .rx { display: flex; flex-direction: column; align-items: center; animation: rx-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both; transition: opacity 0.35s, transform 0.35s; }
+  .rx.out { opacity: 0; transform: translateY(-30px) scale(0.85); }
+  @keyframes rx-in { from { opacity: 0; transform: translateY(60px) scale(0.3); } }
+  .rx small { margin-top: 2px; padding: 4px 12px; border-radius: 999px; background: rgba(28, 24, 56, 0.96); border: 1px solid var(--line); font: 800 12.5px var(--body); white-space: nowrap; }
+  .rx.mine { zoom: 0.65; }
+  .emo { position: relative; display: grid; place-items: center; width: 130px; height: 130px; }
+  .emo > b { font-size: 84px; line-height: 1; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.5)); }
+  .emo > i { position: absolute; left: 50%; top: 50%; margin: -10px 0 0 -8px; font-style: normal; font-size: 18px; opacity: 0; animation: burst 1.3s ease-out infinite; animation-delay: var(--d); color: var(--c); }
+  @keyframes burst { 0% { opacity: 0; transform: translate(0, 0) scale(0.4); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.15); } }
+  .emo.pulgar > b { animation: swing 0.8s ease-in-out infinite; transform-origin: 30% 90%; }
+  @keyframes swing { 0%, 100% { transform: rotate(-22deg); } 50% { transform: rotate(14deg) scale(1.12); } }
+  .emo.aplauso > b { animation: clap 0.36s ease-in-out infinite; }
+  @keyframes clap { 50% { transform: scale(0.78, 1.1) rotate(-8deg); } }
+  .emo.amor > b { animation: beat 0.85s ease-in-out infinite; }
+  @keyframes beat { 15% { transform: scale(1.28); } 30% { transform: scale(1); } 45% { transform: scale(1.18); } }
+  .emo.risa > b { animation: laugh 0.45s ease-in-out infinite; }
+  @keyframes laugh { 25% { transform: rotate(-16deg) translateY(-6px); } 75% { transform: rotate(16deg) translateY(-6px); } }
+  .emo.fuego > b { animation: flicker 0.3s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+  @keyframes flicker { from { transform: scale(0.96, 1.08) skewX(-4deg); } to { transform: scale(1.08, 0.95) skewX(5deg); filter: drop-shadow(0 0 22px #ff8a2e); } }
+  .emo.fiesta > b { animation: party 0.9s ease-in-out infinite; }
+  @keyframes party { 30% { transform: scale(1.3) rotate(-18deg); } 55% { transform: scale(0.95) rotate(10deg); } }
+  .emo.sorpresa > b { animation: wow 1.1s cubic-bezier(0.2, 1.8, 0.4, 1) infinite; }
+  @keyframes wow { 0%, 100% { transform: scale(0.85); } 35% { transform: scale(1.35) translateY(-8px); } }
+  .emo.pena > b { animation: sad 1.4s ease-in-out infinite; }
+  @keyframes sad { 50% { transform: translateY(10px) rotate(-9deg) scale(1.04, 0.92); } }
+  .emo.pensando > b { animation: think 1.5s ease-in-out infinite; }
+  @keyframes think { 25% { transform: rotate(-14deg); } 75% { transform: rotate(12deg); } }
+  .emo.cohete > b { animation: launch 1.5s cubic-bezier(0.5, 0, 0.7, 1) infinite; }
+  @keyframes launch { 0% { transform: translate(-36px, 36px) scale(0.8); opacity: 0; } 15% { opacity: 1; } 45% { transform: translate(-6px, 6px); } 100% { transform: translate(70px, -70px) scale(1.15); opacity: 0; } }
+  #players .pl[role="button"] { pointer-events: auto; cursor: pointer; }
+  #l-players li[role="button"] { cursor: pointer; }
   #toast { position: absolute; z-index: 9; top: calc(70px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: #17142f; font-weight: 800; font-size: 14px; animation: pop 0.3s; }
 </style>

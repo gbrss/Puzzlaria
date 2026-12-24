@@ -1,6 +1,7 @@
 // Una sala = un Durable Object. Guarda el estado de la partida y reparte los mensajes.
 import { DurableObject } from "cloudflare:workers";
-import { newPieces, scatter, snap, rotate, moveTo, hint, joinedCount, isComplete, members, rng } from "../shared/rules.js";
+import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES } from "../shared/rules.js";
+import { EMOJIS, STICKERS } from "../shared/reactions.js";
 import { gameConfig, cleanName, json, fail } from "./util.js";
 
 const COLORS = ["#f2b84b", "#5ce1c4", "#ff6b81", "#6fc3ff", "#c58bff", "#ffa25c", "#a8e063", "#ff8fc0"];
@@ -8,14 +9,21 @@ const MAX_ONLINE = 8;
 const MAX_PLAYERS = 24;
 const COUNTDOWN = 3500;
 const IDLE = 24 * 60 * 60 * 1000;
+const VOTE_TIME = 30_000;
+const VOTE_PAUSE = 20_000; // espera para volver a proponer si la votación no pasa
+const CHAT_KEEP = 50;
+const CHAT_MAX = 200;
 
 const clamp = (v) => (Number.isFinite(v) ? Math.max(-20000, Math.min(20000, Math.round(v))) : null);
-const pack = (p) => [p.i, Math.round(p.x), Math.round(p.y), p.rot, p.g];
+const pack = (p) => [p.i, Math.round(p.x), Math.round(p.y), p.rot, p.g, p.fixed ? 1 : 0];
 
 export class Sala extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.rate = new WeakMap();
+    this.talk = new WeakMap(); // mensajes recientes de cada conexión
+    this.stick = new WeakMap(); // reacciones recientes de cada conexión
+    this.paused = new Map(); // jugador → cuándo puede volver a proponer
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get("state")) || null;
@@ -24,10 +32,14 @@ export class Sala extends DurableObject {
 
   save() {
     this.ctx.storage.put("state", this.state);
-    this.ctx.storage.setAlarm(Date.now() + IDLE);
+    this.ctx.storage.setAlarm(this.state.vote?.endsAt ?? Date.now() + IDLE);
   }
 
   async alarm() {
+    if (this.state?.vote) {
+      if (Date.now() >= this.state.vote.endsAt - 100) this.endVote("timeout");
+      return this.save();
+    }
     if (this.ctx.getWebSockets().length) return this.ctx.storage.setAlarm(Date.now() + IDLE);
     await this.ctx.storage.deleteAll();
     this.state = null;
@@ -64,7 +76,8 @@ export class Sala extends DurableObject {
       server.close(4001, "La sala está llena");
       return new Response(null, { status: 101, webSocket: client });
     }
-    if (!id) {
+    const isNew = !id;
+    if (isNew) {
       id = state.keys[key] = state.nextId++;
       state.players[id] = { name, color: COLORS[(id - 1) % COLORS.length], joined: 0, ms: 0 };
     }
@@ -73,8 +86,10 @@ export class Sala extends DurableObject {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ id, held: null });
     this.save();
+    if (isNew) this.say({ sys: true, text: `${name} entró a la sala` }, server);
     this.send(server, this.snapshot(id));
     this.roster(server);
+    if (state.vote) this.checkVote();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -115,7 +130,103 @@ export class Sala extends DurableObject {
       t: "state", you, cfg: s.cfg, status: s.status, round: s.round, seed: s.seed, startIn: s.startAt - Date.now(),
       host: this.hostId(), players: this.players(), teamMs: s.teamMs,
       pieces: s.pieces?.map(pack) ?? null, locks: this.locks(),
+      chat: s.chat || [], vote: this.publicVote(),
     };
+  }
+
+  /* ---------- chat ---------- */
+  say(entry, except) {
+    const state = this.state;
+    const message = { seq: (state.chatSeq = (state.chatSeq || 0) + 1), at: Date.now(), ...entry };
+    state.chat = [...(state.chat || []), message].slice(-CHAT_KEEP);
+    this.broadcast({ t: "chat", message }, except);
+  }
+
+  chat(ws, me, msg) {
+    const text = String(msg.text ?? "").replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim().slice(0, CHAT_MAX);
+    if (!text) return;
+    if (this.tooFast(this.talk, ws)) return;
+    const { name, color } = this.state.players[me.id];
+    this.say({ id: me.id, name, color, text });
+    this.save();
+  }
+
+  /** Máximo seis envíos cada ocho segundos. */
+  tooFast(log, ws) {
+    const now = Date.now();
+    const recent = (log.get(ws) || []).filter((at) => now - at < 8000);
+    if (recent.length >= 6) {
+      this.send(ws, { t: "slow" });
+      return true;
+    }
+    log.set(ws, [...recent, now]);
+    return false;
+  }
+
+  /** Emoji o sticker para toda la sala (to = 0) o para un solo jugador. */
+  react(ws, me, msg) {
+    const list = msg.kind === "s" ? STICKERS : msg.kind === "e" ? EMOJIS : null;
+    if (!list || !Object.hasOwn(list, msg.id)) return;
+    const to = Number(msg.to) || 0;
+    const online = this.online();
+    if (to && (to === me.id || !online.some((s) => s.id === to))) return;
+    if (this.tooFast(this.stick, ws)) return;
+    const { name, color } = this.state.players[me.id];
+    const out = { t: "react", kind: msg.kind, id: msg.id, from: me.id, name, color, to, toName: to ? this.state.players[to].name : "" };
+    for (const s of online) if (!to || s.id === to || s.id === me.id) this.send(s.ws, out);
+  }
+
+  /* ---------- votación ---------- */
+  publicVote(online = this.online()) {
+    const vote = this.state.vote;
+    if (!vote) return null;
+    const { yes, no, need } = tally(vote.votes, online.map((s) => s.id));
+    return { key: vote.endsAt, name: vote.name, n: vote.n, spin: vote.spin, yes, no, need, votes: vote.votes, left: vote.endsAt - Date.now() };
+  }
+
+  propose(ws, me, msg) {
+    const state = this.state;
+    const n = Number(msg.n), spin = msg.spin ? 1 : 0;
+    if (state.vote || !SIZES[n] || (n === state.cfg.n && spin === state.cfg.spin)) return;
+    const wait = (this.paused.get(me.id) || 0) - Date.now();
+    if (wait > 0) return this.send(ws, { t: "wait", s: Math.ceil(wait / 1000) });
+    const { name } = state.players[me.id];
+    state.vote = { by: me.id, name, n, spin, votes: { [me.id]: true }, endsAt: Date.now() + VOTE_TIME };
+    const what = [n !== state.cfg.n && `${n} piezas`, spin !== state.cfg.spin && (spin ? "con giro" : "sin giro")].filter(Boolean).join(" y ");
+    this.say({ sys: true, text: `${name} propone jugar ${what}` });
+    this.checkVote();
+  }
+
+  checkVote(online = this.online()) {
+    if (!this.state.vote) return;
+    const { result } = tally(this.state.vote.votes, online.map((s) => s.id));
+    if (result) return this.endVote(result);
+    this.broadcast({ t: "vote", vote: this.publicVote(online) });
+    this.save();
+  }
+
+  endVote(result) {
+    const state = this.state;
+    const vote = state.vote;
+    if (!vote) return;
+    state.vote = null;
+    this.broadcast({ t: "vote", vote: null, result });
+    if (result !== "yes") {
+      this.paused.set(vote.by, Date.now() + VOTE_PAUSE);
+      if (result !== "cancel") this.say({ sys: true, text: "La votación no pasó" });
+      return this.save();
+    }
+    const restart = vote.n !== state.cfg.n;
+    Object.assign(state.cfg, { n: vote.n, spin: vote.spin });
+    this.say({ sys: true, text: restart ? "Aprobado: se arma de nuevo" : `Aprobado: ahora ${vote.spin ? "con" : "sin"} giro` });
+    if (restart) return this.start();
+    // Solo cambia el giro: el avance se conserva.
+    if (state.pieces) {
+      setSpin(state.pieces, vote.spin, rng(Date.now()));
+      for (const s of this.online()) s.ws.serializeAttachment({ id: s.id, held: null });
+    }
+    this.save();
+    for (const s of this.online()) this.send(s.ws, this.snapshot(s.id));
   }
 
   roster(except) {
@@ -133,7 +244,7 @@ export class Sala extends DurableObject {
   }
 
   async webSocketMessage(ws, raw) {
-    if (!this.state || typeof raw !== "string" || raw.length > 512 || !this.allowed(ws)) return;
+    if (!this.state || typeof raw !== "string" || raw.length > 1024 || !this.allowed(ws)) return;
     let msg;
     try {
       msg = JSON.parse(raw);
@@ -145,6 +256,8 @@ export class Sala extends DurableObject {
     const isHost = this.hostId() === me.id;
     const player = state.players[me.id];
 
+    if (msg.t === "chat") return this.chat(ws, me, msg);
+    if (msg.t === "react") return this.react(ws, me, msg);
     if (msg.t === "start") {
       if (isHost && state.status !== "playing") this.start();
       return;
@@ -161,6 +274,12 @@ export class Sala extends DurableObject {
       return;
     }
     if (state.status !== "playing" || Date.now() < state.startAt - 200) return;
+    if (msg.t === "propose") return this.propose(ws, me, msg);
+    if (msg.t === "vote") {
+      if (!state.vote) return;
+      state.vote.votes[me.id] = msg.yes === true;
+      return this.checkVote();
+    }
 
     if (state.cfg.mode === "carrera") {
       if (player.ms) return;
@@ -184,13 +303,17 @@ export class Sala extends DurableObject {
 
   closeIfDone() {
     const pending = this.online().some((s) => !this.state.players[s.id].ms);
-    if (!pending) this.state.status = "done";
+    if (!pending) {
+      this.state.status = "done";
+      this.endVote("cancel");
+    }
   }
 
   start() {
     const state = this.state;
     state.status = "playing";
     state.round++;
+    state.vote = null;
     state.seed = 1 + Math.floor(Math.random() * 1e9);
     state.startAt = Date.now() + COUNTDOWN;
     state.teamMs = 0;
@@ -227,14 +350,14 @@ export class Sala extends DurableObject {
     }
     const p = Number.isInteger(msg.i) ? pieces[msg.i] : null;
     if (!p) return;
-    if (!free(p.g)) return this.send(ws, { t: "deny", pieces: pieces.map(pack), locks: this.locks() });
+    if (p.fixed || !free(p.g)) return this.send(ws, { t: "deny", pieces: pieces.map(pack), locks: this.locks() });
 
     if (msg.t === "grab") return hold(p.g);
     if (msg.t === "rotate") {
       if (!cfg.spin) return;
       rotate(pieces, p.i);
-      const result = snap(pieces, cfg.n, p.g, free);
-      return this.publish(me, result.g, result.joined);
+      const result = settle(pieces, cfg.n, p.g, free);
+      return this.publish(me, result.g, result.joined || result.anchored);
     }
     const x = clamp(msg.x), y = clamp(msg.y);
     if (x === null || y === null) return;
@@ -243,9 +366,9 @@ export class Sala extends DurableObject {
       this.broadcast({ t: "move", i: p.i, x, y }, ws);
     } else if (msg.t === "drop") {
       moveTo(pieces, p.i, x, y);
-      const result = snap(pieces, cfg.n, p.g, free);
+      const result = settle(pieces, cfg.n, p.g, free);
       hold(null);
-      this.publish(me, result.g, result.joined);
+      this.publish(me, result.g, result.joined || result.anchored);
     }
   }
 
@@ -259,6 +382,7 @@ export class Sala extends DurableObject {
       state.teamMs = Date.now() - state.startAt;
       this.broadcast({ t: "done", teamMs: state.teamMs, pieces: state.pieces.map(pack) });
       this.roster();
+      this.endVote("cancel");
     }
     this.save();
   }
@@ -281,7 +405,9 @@ export class Sala extends DurableObject {
     this.broadcast({ t: "locks", locks: Object.fromEntries(rest.filter((s) => s.held !== null).map((s) => [s.held, s.id])) }, ws);
     if (this.state.status === "playing" && this.state.cfg.mode === "carrera" && rest.length && rest.every((s) => this.state.players[s.id].ms)) {
       this.state.status = "done";
+      this.endVote("cancel");
       this.save();
     }
+    this.checkVote(rest);
   }
 }

@@ -31,6 +31,8 @@ function tone(freq, duration = 0.09, volume = 0.1, delay = 0) {
 export const sfx = {
   snap() { tone(523, 0.1); tone(784, 0.16, 0.09, 0.07); },
   drop() { tone(196, 0.05, 0.06); },
+  lock() { tone(392, 0.1, 0.11); tone(587, 0.12, 0.09, 0.06); tone(988, 0.2, 0.08, 0.13); },
+  pop() { tone(660, 0.07, 0.08); tone(990, 0.1, 0.07, 0.05); },
   turn() { tone(330, 0.05, 0.07); },
   tick() { tone(440, 0.12, 0.09); },
   go() { tone(880, 0.3, 0.11); },

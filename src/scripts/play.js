@@ -1,7 +1,8 @@
 import { Board } from "../game/board.js";
 import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
 import { sfx, soundOn, toggleSound } from "../game/audio.js";
-import { newPieces, scatter, rng, SIZES, moveTo, joinedCount } from "../../shared/rules.js";
+import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin } from "../../shared/rules.js";
+import { social } from "./social.js";
 
 const $ = (s) => document.querySelector(s);
 const read = (area, key) => { try { return JSON.parse(area.getItem("puzzlaria:" + key)); } catch { return null; } };
@@ -85,7 +86,7 @@ $("#see").onclick = () => {
 };
 $("#peek").onclick = () => $("#see").click();
 $("#fit").onclick = () => board.fit();
-$("#turn").onclick = () => board.selected ? board.turn(board.selected) : toast("Primero toca una pieza");
+$("#turn").onclick = () => board.selected && !board.selected.fixed ? board.turn(board.selected) : toast("Primero toca una pieza suelta");
 $("#trayBtn").onclick = () => {
   if (board.locked) return;
   board.setTray(!board.useTray);
@@ -103,10 +104,10 @@ $("#hint").onclick = () => {
 addEventListener("keydown", (e) => { if (e.key === "Escape") $("#peek").hidden = true; });
 
 const wantsTray = (n) => local("tray") ?? (innerWidth < 760 && n >= 24);
-const packPieces = () => board.pieces.map((p) => [Math.round(p.x), Math.round(p.y), p.rot, p.g, p.tray ? 1 : 0]);
+const packPieces = () => board.pieces.map((p) => [Math.round(p.x), Math.round(p.y), p.rot, p.g, p.tray ? 1 : 0, p.fixed ? 1 : 0]);
 const unpack = (n, rows) => newPieces(n).map((p, i) => {
-  const [x, y, rot, g, tray] = rows[i];
-  return Object.assign(p, { x, y, rot, g, tray: !!tray });
+  const [x, y, rot, g, tray, fixed] = rows[i];
+  return Object.assign(p, { x, y, rot, g, tray: !!tray, fixed: !!fixed });
 });
 
 async function build(cfg, seed, saved, { remote = false, pieces: given = null } = {}) {
@@ -114,6 +115,8 @@ async function build(cfg, seed, saved, { remote = false, pieces: given = null } 
   const useTray = !remote && wantsTray(cfg.n);
   let pieces = given || (saved ? unpack(cfg.n, saved) : null);
   const fresh = !pieces;
+  // Puede haber un avance guardado de antes de que se votara quitar el giro.
+  if (!fresh && !cfg.spin) setSpin(pieces, false);
   if (fresh) {
     pieces = newPieces(cfg.n);
     for (const p of pieces) p.tray = useTray;
@@ -233,7 +236,8 @@ let socket = null, room = null, building = null, queue = [], retry = 0, pendingM
 let key = read(sessionStorage, "key");
 if (!key) write(sessionStorage, "key", (key = crypto.randomUUID()));
 
-const send = (message) => socket?.readyState === 1 && socket.send(JSON.stringify(message));
+/** Devuelve true si el mensaje salió. */
+const send = (message) => socket?.readyState === 1 && (socket.send(JSON.stringify(message)), true);
 function throttledMove(i, x, y) {
   pendingMove = { t: "move", i, x: Math.round(x), y: Math.round(y) };
   if (moveTimer) return;
@@ -248,6 +252,19 @@ board.hooks.onCursor = (x, y) => {
   lastCursor = performance.now();
   send({ t: "cursor", x: Math.round(x), y: Math.round(y) });
 };
+
+const lounge = roomCode ? social({ send, toast, onMessage: () => sfx.turn(), onReaction: () => sfx.pop() }) : null;
+
+/** Tocar a otro jugador abre los stickers para él. */
+function aimable(node, p) {
+  if (p.id === room.you || !p.online) return node;
+  node.setAttribute("role", "button");
+  node.tabIndex = 0;
+  node.title = `Enviar un sticker a ${p.name}`;
+  node.onclick = () => lounge.aim(p.id);
+  node.onkeydown = (e) => { if (e.key === "Enter") lounge.aim(p.id); };
+  return node;
+}
 
 const player = (id) => room?.players.find((p) => p.id === id);
 const isHost = () => room && room.host === room.you;
@@ -307,7 +324,12 @@ setInterval(() => send({ t: "ping" }), 25000);
 function handle(m) {
   if (m.t === "state") return onState(m);
   if (!room) return;
-  if (m.t === "players") {
+  if (m.t === "chat") lounge.add(m.message);
+  else if (m.t === "react") lounge.react(m);
+  else if (m.t === "vote") lounge.setVote(m.vote, m.result);
+  else if (m.t === "slow") lounge.slow();
+  else if (m.t === "wait") toast(`Espera ${m.s} s para proponer otro cambio`);
+  else if (m.t === "players") {
     Object.assign(room, { players: m.players, host: m.host, status: m.status });
     drawRoom();
   } else if (m.t === "locks") setLocks(m.locks);
@@ -351,13 +373,14 @@ async function onState(m) {
   game = { ...m.cfg, round: m.round, started: true };
   room.startAt = performance.now() + m.startIn;
   header(`${modeName()} · Sala ${roomCode}`);
+  lounge.state(m);
   drawRoom();
   if (m.status === "lobby") return;
   if (board.round !== m.round || !board.pieces) {
     building = true;
     try {
       const remote = mode === "coop";
-      const pieces = remote && m.pieces ? unpack(n, m.pieces.map(([, x, y, rot, g]) => [x, y, rot, g, 0])) : null;
+      const pieces = remote && m.pieces ? unpack(n, m.pieces.map(([, x, y, rot, g, fixed]) => [x, y, rot, g, 0, fixed])) : null;
       const saved = remote ? null : read(sessionStorage, `room:${roomCode}:${m.round}`);
       await build(m.cfg, m.seed, saved?.length === n ? saved : null, { remote, pieces });
       board.round = m.round;
@@ -365,9 +388,24 @@ async function onState(m) {
       toast(error.message, 6000);
     }
     building = null;
-  } else if (mode === "coop" && m.pieces) {
-    board.release();
-    board.apply(m.pieces);
+  } else {
+    // Misma ronda: puede que la votación haya cambiado el giro.
+    const spin = !!m.cfg.spin;
+    if (mode === "coop" && m.pieces) {
+      board.release();
+      board.spin = spin;
+      board.apply(m.pieces);
+      board.fit();
+    } else if (spin !== board.spin) {
+      board.release();
+      board.spin = spin;
+      if (!board.done) {
+        setSpin(board.pieces, spin);
+        board.renderTray();
+        board.dirty = true;
+        saveLocal();
+      }
+    }
   }
   setLocks(m.locks);
   controls();
@@ -389,6 +427,7 @@ function raceChange() {
 function raceWin() {
   if (mode !== "carrera") return;
   board.finish();
+  lounge.canPropose(false);
   status();
   const elapsed = performance.now() - room.startAt;
   send({ t: "finish" });
@@ -398,6 +437,9 @@ function raceWin() {
 function drawRoom() {
   const lobby = room.status === "lobby";
   $("#lobby").hidden = !lobby;
+  lounge.place(lobby);
+  lounge.players(room.players, room.you);
+  lounge.canPropose(room.status === "playing" && !board.done);
   $("#l-join").hidden = true;
   $("#l-room").hidden = false;
   if (lobby) {
@@ -412,7 +454,7 @@ function drawRoom() {
     $("#l-info").textContent = `${modeName()} · ${nameOf(room.cfg.img)} · ${room.cfg.n} piezas · ${room.cfg.spin ? "con" : "sin"} giro`;
     $("#l-whats").href = "https://wa.me/?text=" + encodeURIComponent(`Armemos «${nameOf(room.cfg.img)}» en Puzzlaria: ${inviteUrl()}`);
     $("#l-players").replaceChildren(...room.players.filter((p) => p.online).map((p) =>
-      el("li", {}, dot(p.color), p.name + (p.id === room.host ? " ★" : "") + (p.id === room.you ? " (tú)" : ""))));
+      aimable(el("li", {}, dot(p.color), p.name + (p.id === room.host ? " ★" : "") + (p.id === room.you ? " (tú)" : "")), p)));
     $("#l-host").hidden = !isHost();
     $("#l-wait").hidden = isHost();
     $("#l-img").value = room.cfg.img;
@@ -431,7 +473,7 @@ function drawRoom() {
       fill.style.cssText = `width:${(p.joined / room.cfg.n) * 100}%;background:${p.color}`;
       row.append(el("u", {}, fill));
     }
-    return row;
+    return aimable(row, p);
   }));
   if (room.cfg.mode === "carrera" && (player(room.you)?.ms || room.status === "done")) roomResult();
   if (room.cfg.mode === "coop" && board.done) roomResult();

@@ -53,6 +53,13 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 - **En el celular:** bandeja de piezas, zoom con dos dedos y pantalla pensada para el pulgar.
 - **Ayudas:** ver la imagen, pista, centrar la mesa. Un tiempo con pistas no entra al ranking.
 
+### 💬 En cada sala
+
+- **Chat grupal** en la sala de espera y durante la partida, con aviso de mensajes nuevos.
+- **Emojis animados y stickers originales** para toda la sala o para un solo jugador (tocando su nombre).
+- **Piezas ancladas al marco**: un bloque con una pieza de borde en su lugar y derecha queda fijo, sin moverse ni girar, y lo que se le una también.
+- **Votaciones en plena partida** para cambiar el número de piezas o activar y quitar el giro. Pasa con más de la mitad de los conectados y dura 30 segundos. El giro cambia sin perder el avance; cambiar las piezas arma de nuevo.
+
 ## 🖼️ Las ilustraciones
 
 84 escenas originales dibujadas con código (canvas), en doce categorías: Chile, Naturaleza, Fantasía, Animales, Bajo el mar, Espacio, Ciudades, Cuentos, Dinosaurios, Transportes, Dulces y Navidad. No usan fotos, se ven nítidas a cualquier tamaño y se animan al completar el rompecabezas.

@@ -1,0 +1,136 @@
+"""Chat, stickers, anclaje y votaciones contra `wrangler dev` (puerto 8787). Uso: python3 test/social.py [carpeta_capturas]"""
+import sys
+from playwright.sync_api import sync_playwright
+
+URL = "http://localhost:8787"
+OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp"
+errors = []
+BOARD = "document.querySelector('#table').board"
+
+def page_for(browser, w=1280, h=800, mobile=False, name="p"):
+    ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile)
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(f"{name}: {e}"))
+    page.on("console", lambda m: m.type == "error" and errors.append(f"{name} consola: {m.text}"))
+    return page
+
+def join(page, code, who):
+    page.goto(f"{URL}/sala/{code}"); page.fill("#l-name", who); page.click("#l-form button")
+    page.wait_for_selector("#l-room", state="visible"); page.wait_for_selector("#l-chat #chat", state="visible")
+
+def say(page, text):
+    page.fill("#c-text", text); page.press("#c-text", "Enter")
+
+def solve_some(page, indices):
+    page.evaluate("""ids => { const b = document.querySelector('#table').board; const g = b.geo;
+      const s = (x, y) => [(x - b.cam.x) * b.cam.k + b.cam.ox, (y - b.cam.y) * b.cam.k + b.cam.oy]; }""", list(indices))
+    def drag(a, z):
+        page.mouse.move(*a); page.mouse.down(); page.mouse.move(*z, steps=6); page.mouse.up(); page.wait_for_timeout(150)
+    screen = "const s = (x, y) => [(x - b.cam.x) * b.cam.k + b.cam.ox, (y - b.cam.y) * b.cam.k + b.cam.oy];"
+    drag(*page.evaluate(f"() => {{ const b = {BOARD}; {screen} const p = b.pieces[0]; return [s(p.x, p.y), s(b.geo.pw / 2, b.geo.ph / 2)]; }}"))
+    for i in indices:
+        drag(*page.evaluate(f"i => {{ const b = {BOARD}; {screen} const p = b.pieces[i], z = b.pieces[0]; return [s(p.x, p.y), s(z.x + p.c * b.geo.pw, z.y + p.r * b.geo.ph)]; }}", i))
+
+def state(page):
+    return page.evaluate(f"() => {{ const b = {BOARD}; return {{n: b.pieces.length, spin: b.spin, turned: b.pieces.filter(p => p.rot).length, joined: b.joined, round: b.round}}; }}")
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    for mode in ("coop", "carrera"):
+        a = page_for(browser, name=mode + "-A"); a.goto(URL)
+        code = a.evaluate("m => fetch('/api/rooms', {method:'POST', body: JSON.stringify({img:'faro', n:12, spin:0, mode:m})}).then(r => r.json()).then(d => d.code)", mode)
+        b = page_for(browser, 390, 780, True, mode + "-B")
+        join(a, code, "Ana"); join(b, code, "Beto")
+        say(a, "Hola Beto <b>sin html</b>"); say(b, "¡Listo!")
+        a.wait_for_timeout(500)
+        print(mode, "chat en A:", a.inner_text("#c-list").replace("\n", " · "), "| caja vacía:", a.input_value("#c-text") == "")
+        a.screenshot(path=f"{OUT}/{mode}-chat-sala.png"); b.screenshot(path=f"{OUT}/{mode}-chat-sala-m.png")
+        a.click("#l-start"); a.wait_for_timeout(4300); b.wait_for_timeout(200)
+        solve_some(a, [1, 4]); a.wait_for_timeout(400)
+        # La pieza 0 quedó anclada al marco: no se puede arrastrar ni girar
+        fixed = f"() => {{ const b = {BOARD}; return b.pieces.filter(p => p.fixed).map(p => [p.i, p.x, p.y, p.rot]); }}"
+        anchored = a.evaluate(fixed)
+        x, y = a.evaluate(f"() => {{ const b = {BOARD}, p = b.pieces[0]; return [(p.x - b.cam.x) * b.cam.k + b.cam.ox, (p.y - b.cam.y) * b.cam.k + b.cam.oy]; }}")
+        cam = a.evaluate(f"() => JSON.stringify({BOARD}.cam)")
+        a.mouse.move(x, y); a.mouse.down(); a.mouse.move(x + 200, y + 150, steps=5); a.mouse.up(); a.wait_for_timeout(400)
+        print("ancladas:", [p[0] for p in anchored], "| no se mueven:", a.evaluate(fixed) == anchored, "| la mesa tampoco:", a.evaluate(f"() => JSON.stringify({BOARD}.cam)") == cam)
+        say_before = b.is_visible("#chat")
+        a.click("#chatBtn"); say(a, "Vamos bien"); a.wait_for_timeout(500)
+        print("en partida, B con chat cerrado:", not say_before, "| aviso:", b.inner_text("#bubble") if b.is_visible("#bubble") else None, "| sin leer:", b.inner_text("#c-badge"))
+        b.screenshot(path=f"{OUT}/{mode}-bubble-m.png")
+        b.click("#chatBtn"); b.wait_for_timeout(400); b.screenshot(path=f"{OUT}/{mode}-chat-m.png"); b.click("#c-close")
+        a.screenshot(path=f"{OUT}/{mode}-chat.png"); a.click("#c-close")
+
+        # Voto en contra: no cambia nada
+        before = state(a)
+        a.click("#voteBtn"); a.click("#p-n button[value='24']"); a.screenshot(path=f"{OUT}/{mode}-propose.png"); a.click("#p-send")
+        b.wait_for_selector("#vote", state="visible"); b.screenshot(path=f"{OUT}/{mode}-vote-m.png")
+        a.screenshot(path=f"{OUT}/{mode}-vote.png")
+        b.click("#v-no"); a.wait_for_timeout(600)
+        print("rechazo:", a.is_hidden("#vote"), state(a) == before)
+
+        # Activar giro: conserva lo armado
+        b.click("#voteBtn"); b.click("#p-spin button[value='1']"); b.screenshot(path=f"{OUT}/{mode}-propose-m.png"); b.click("#p-send")
+        a.wait_for_selector("#vote", state="visible"); before = state(a); a.click("#v-yes"); a.wait_for_timeout(900); b.wait_for_timeout(200)
+        print("con giro:", before, "->", state(a), "| B:", state(b), "| botón girar:", a.is_visible("#turn"), b.is_visible("#turn"))
+
+        # Quien perdió la votación espera antes de proponer otra
+        a.click("#voteBtn"); a.click("#p-spin button[value='0']"); a.click("#p-send"); a.wait_for_timeout(500)
+        print("pausa:", a.is_hidden("#vote"), a.inner_text("#toast"))
+
+        # Quitar giro
+        b.click("#voteBtn"); b.click("#p-spin button[value='0']"); b.click("#p-send")
+        a.wait_for_selector("#vote", state="visible"); a.click("#v-yes"); a.wait_for_timeout(900); b.wait_for_timeout(200)
+        print("sin giro:", state(a), "| B:", state(b))
+
+        # Cambiar piezas: arma de nuevo con cuenta regresiva
+        b.wait_for_timeout(200); b.click("#voteBtn"); b.click("#p-n button[value='24']"); b.click("#p-send")
+        a.wait_for_selector("#vote", state="visible"); a.click("#v-yes"); a.wait_for_timeout(900)
+        print("cuenta regresiva:", a.is_visible("#countdown"), "| A:", state(a), "| B:", state(b))
+        a.wait_for_timeout(3800); a.screenshot(path=f"{OUT}/{mode}-24.png")
+        # Reconexión: el chat y la partida vuelven
+        b.reload(); b.wait_for_timeout(2500)
+        print("tras recargar B:", state(b), "| mensajes:", b.locator("#c-list li").count(), "| sin leer:", b.is_visible("#c-badge"))
+
+    # Emojis y stickers: a toda la sala y a un solo jugador
+    pages = []
+    a = page_for(browser, name="rx-A"); a.goto(URL)
+    code = a.evaluate("fetch('/api/rooms', {method:'POST', body: JSON.stringify({img:'faro', n:12, spin:0, mode:'coop'})}).then(r => r.json()).then(d => d.code)")
+    b = page_for(browser, 390, 780, True, "rx-B"); c = page_for(browser, 1000, 700, name="rx-C")
+    for page, who in ((a, "Ana"), (b, "Beto"), (c, "Cata")):
+        join(page, code, who)
+    a.wait_for_timeout(500)
+    seen = lambda: [x.locator(".rx small").all_inner_texts() for x in (a, b, c)]
+    a.click("#chat [data-tab='s']"); a.wait_for_timeout(500); a.screenshot(path=f"{OUT}/stickers-sala.png")
+    a.click("#rx-grid button >> nth=0"); a.wait_for_timeout(900)
+    print("sticker a la sala (lobby):", seen())
+    a.wait_for_timeout(3200); a.click("#l-start"); a.wait_for_timeout(4300)
+    a.locator("#players .pl[role=button]").filter(has_text="Beto").click(); a.wait_for_timeout(400)
+    a.screenshot(path=f"{OUT}/stickers-panel.png")
+    a.click("#rx-grid button >> nth=4"); a.wait_for_timeout(900); b.screenshot(path=f"{OUT}/sticker-llega-m.png")
+    print("sticker solo a Beto:", seen())
+    a.wait_for_timeout(3200)
+    b.click("#chatBtn"); b.click("#chat [data-tab='e']"); b.wait_for_timeout(300); b.screenshot(path=f"{OUT}/emojis-m.png")
+    b.click("#rx-grid button >> nth=2"); b.wait_for_timeout(600); b.screenshot(path=f"{OUT}/emoji-m.png")
+    c.screenshot(path=f"{OUT}/emoji-llega.png")
+    print("emoji a la sala:", seen(), "| panel de B cerrado:", b.is_hidden("#chat"))
+    for _ in range(9):
+        a.click("#rx-grid button >> nth=1")
+    a.wait_for_timeout(300); print("límite:", a.inner_text("#toast"))
+
+    # Sin respuesta: la votación vence sola
+    a = page_for(browser, name="vence-A"); a.goto(URL)
+    code = a.evaluate("fetch('/api/rooms', {method:'POST', body: JSON.stringify({img:'faro', n:12, spin:0, mode:'coop'})}).then(r => r.json()).then(d => d.code)")
+    b = page_for(browser, name="vence-B"); join(a, code, "Ana"); join(b, code, "Beto")
+    a.click("#l-start"); a.wait_for_timeout(4300)
+    a.click("#voteBtn"); a.click("#p-n button[value='48']"); a.click("#p-send"); b.wait_for_selector("#vote", state="visible")
+    a.wait_for_timeout(31500)
+    print("vence:", a.is_hidden("#vote"), b.is_hidden("#vote"), state(a)["n"], "|", a.locator("#c-list li").last.text_content())
+
+    # Quien no vota se va: el voto que queda alcanza
+    a.wait_for_timeout(20500); a.click("#voteBtn"); a.click("#p-n button[value='48']"); a.click("#p-send"); b.wait_for_selector("#vote", state="visible")
+    b.context.close(); a.wait_for_timeout(1500)
+    print("se va el otro:", state(a))
+    browser.close()
+
+print("errores:", errors or "ninguno")
