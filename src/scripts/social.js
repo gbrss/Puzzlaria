@@ -28,10 +28,11 @@ function emoji(id) {
 }
 
 export function social({ send, toast, onMessage, onReaction }) {
-  const chat = $("#chat"), list = $("#c-list"), button = $("#chatBtn"), badge = $("#c-badge"), bubble = $("#bubble");
+  const chat = $("#chat"), list = $("#c-list"), button = $("#chatBtn"), badge = $("#c-badge"), feed = $("#feed");
   let you = 0, seen = null, last = 0, unread = 0, open = false, inline = false;
   let vote = null, voteKey = 0, config = null, pick = null;
   let tab = "msg", target = 0, people = [];
+  let replying = null; // mensaje que se está respondiendo
 
   /* ---------- chat ---------- */
   const visible = () => open || inline;
@@ -42,7 +43,7 @@ export function social({ send, toast, onMessage, onReaction }) {
     chat.hidden = !visible();
     chat.classList.toggle("inline", inline);
     button.setAttribute("aria-expanded", open);
-    if (visible()) bubble.hidden = true;
+    if (visible()) feed.replaceChildren();
     if (reading()) {
       unread = 0;
       chat.querySelector('[data-tab="msg"]').classList.remove("new");
@@ -52,21 +53,60 @@ export function social({ send, toast, onMessage, onReaction }) {
     badge.textContent = Math.min(unread, 9) + (unread > 9 ? "+" : "");
   }
 
+  const whoIs = (q) => (q.id === you ? "Tú" : q.name);
+
+  function quote(q) {
+    const who = make("b", { textContent: whoIs(q) });
+    who.style.color = q.color;
+    const node = make("span", { className: "quote" }, who, make("span", { textContent: q.text }));
+    node.style.borderColor = q.color;
+    return node;
+  }
+
+  /** Prepara (o cancela, con null) la respuesta a un mensaje. */
+  function reply(m) {
+    replying = m;
+    $("#c-re").hidden = !m;
+    if (!m) return;
+    $("#c-re-who").textContent = m.id === you ? "Respondiendo a tu mensaje" : `Respondiendo a ${m.name}`;
+    $("#c-re-who").style.color = m.color;
+    $("#c-re-text").textContent = m.text;
+    $("#c-text").focus({ preventScroll: true });
+  }
+  $("#c-re-x").onclick = () => reply(null);
+
+  /** Lleva al mensaje citado y lo destaca. */
+  function jump(seq) {
+    const found = list.querySelector(`[data-seq="${seq}"]`);
+    if (!found) return;
+    found.scrollIntoView({ behavior: "smooth", block: "center" });
+    found.animate([{ filter: "brightness(2)", transform: "scale(1.05)" }, { filter: "none", transform: "none" }], { duration: 900 });
+  }
+
   function line(m) {
-    const li = document.createElement("li");
+    const li = make("li");
     if (m.sys) {
       li.className = "sys";
       li.textContent = m.text;
       return li;
     }
+    li.dataset.seq = m.seq;
     if (m.id === you) li.className = "mine";
     else {
-      const who = document.createElement("b");
-      who.textContent = m.name;
+      const who = make("b", { textContent: m.name });
       who.style.color = m.color;
       li.append(who);
     }
-    li.append(m.text);
+    if (m.re) {
+      const q = quote(m.re);
+      q.onclick = (e) => { e.stopPropagation(); jump(m.re.seq); };
+      li.append(q);
+    }
+    const answer = make("button", { type: "button", className: "re", textContent: "↩" });
+    answer.setAttribute("aria-label", `Responder a ${whoIs(m)}`);
+    li.append(m.text, answer);
+    // Tocar el mensaje responde; si se está seleccionando texto, no.
+    li.onclick = () => String(getSelection()) || reply(m);
     return li;
   }
 
@@ -85,22 +125,35 @@ export function social({ send, toast, onMessage, onReaction }) {
     badge.textContent = Math.min(unread, 9) + (unread > 9 ? "+" : "");
     // Con el panel abierto en emojis o stickers, basta un punto en la pestaña «Chat».
     if (visible()) return chat.querySelector('[data-tab="msg"]').classList.add("new");
-    bubble.querySelector("b").textContent = m.name;
-    bubble.querySelector("b").style.color = m.color;
-    bubble.querySelector("span").textContent = m.text;
-    bubble.hidden = false;
-    clearTimeout(add.timer);
-    add.timer = setTimeout(() => (bubble.hidden = true), 4500);
+    peek(m);
   }
 
-  const say = (text) => text.trim() && send({ t: "chat", text: text.trim() });
+  /** El mensaje se lee sobre la mesa; se va solo, y tocarlo abre el chat. */
+  function peek(m) {
+    const who = make("b", { textContent: m.name });
+    who.style.color = m.color;
+    const card = make("button", { type: "button", className: "msg" });
+    if (m.re) card.append(make("small", { textContent: m.re.id === you ? `↩ ${m.name} te respondió` : `↩ responde a ${m.re.name}` }));
+    card.append(who, m.text, make("i", { textContent: "↩" }));
+    // Tocarlo abre el chat listo para contestar.
+    card.onclick = () => { open = true; setTab("msg"); show(); reply(m); };
+    feed.append(card);
+    while (feed.children.length > 3) feed.firstChild.remove();
+    // Los mensajes largos se quedan más rato.
+    const stay = Math.min(14000, 6000 + m.text.length * 60);
+    setTimeout(() => card.classList.add("out"), stay);
+    setTimeout(() => card.remove(), stay + 400);
+  }
+
+  const say = (text) => text.trim() && send({ t: "chat", text: text.trim(), re: replying?.seq });
   button.onclick = () => { open = !open; show(); };
-  bubble.onclick = () => { open = true; setTab("msg"); show(); };
   $("#c-close").onclick = () => { open = false; show(); };
   $("#c-form").onsubmit = (e) => {
     e.preventDefault();
     const input = $("#c-text");
-    if (say(input.value)) input.value = "";
+    if (!say(input.value)) return;
+    input.value = "";
+    reply(null);
   };
 
   /* ---------- emojis y stickers ---------- */
@@ -191,13 +244,13 @@ export function social({ send, toast, onMessage, onReaction }) {
     else if (result === "no" || result === "timeout") toast("La votación no pasó");
     vote = next;
     banner.hidden = !vote;
+    feed.classList.toggle("low", !!vote);
     if (!vote) return;
     sheet.hidden = true;
     const mine = vote.votes[you];
     const changes = [vote.n !== config.n && `${vote.n} piezas`, vote.spin !== config.spin && (vote.spin ? "con giro" : "sin giro")].filter(Boolean);
     $("#v-who").textContent = vote.name;
     $("#v-what").textContent = changes.join(" · ");
-    $("#v-note").textContent = vote.n !== config.n ? "Si pasa, se arma de nuevo desde cero." : "El avance se conserva.";
     $("#v-count").textContent = `${vote.yes} de ${vote.need} votos`;
     for (const [b, value] of [[yes, true], [no, false]]) {
       if (mine === undefined) b.removeAttribute("aria-pressed");
@@ -222,6 +275,17 @@ export function social({ send, toast, onMessage, onReaction }) {
     add,
     react,
     setVote,
+    /** Cierra el chat o la propuesta si se tocó fuera de ellos. Devuelve true si cerró algo. */
+    dismiss(target) {
+      let closed = false;
+      if (!sheet.hidden && !target.closest("#propose, #voteBtn")) closed = sheet.hidden = true;
+      if (open && !inline && !target.closest("#chat, #chatBtn, #feed, #players, #vote")) {
+        open = false;
+        show();
+        closed = true;
+      }
+      return closed;
+    },
     /** Jugadores conectados, para elegir a quién enviar. */
     players(list, me) {
       people = list.filter((p) => p.online && p.id !== me);
@@ -247,6 +311,8 @@ export function social({ send, toast, onMessage, onReaction }) {
         seen = you;
         last = 0;
         list.replaceChildren();
+        feed.replaceChildren();
+        reply(null);
         for (const m of room.chat) {
           last = m.seq;
           list.append(line(m));
@@ -262,6 +328,7 @@ export function social({ send, toast, onMessage, onReaction }) {
       inline = lobby;
       if (lobby) {
         sheet.hidden = banner.hidden = true;
+        feed.replaceChildren();
         open = false;
         $("#l-chat").append(chat);
       } else document.body.append(chat);

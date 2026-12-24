@@ -1,7 +1,7 @@
 import { Board } from "../game/board.js";
 import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
 import { sfx, soundOn, toggleSound } from "../game/audio.js";
-import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, HINT_EVERY, TIDY_EVERY } from "../../shared/rules.js";
+import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, HINT_EVERY, TIDY_EVERY, regrid } from "../../shared/rules.js";
 import { social } from "./social.js";
 
 const $ = (s) => document.querySelector(s);
@@ -133,7 +133,21 @@ function paintWaits() {
     button.disabled = !!s;
   }
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape") $("#peek").hidden = true; });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#peek").hidden) $("#see").click(); });
+// Tocar afuera cierra lo que esté abierto; si fue sobre la mesa, ese toque no mueve piezas.
+document.addEventListener("pointerdown", (e) => {
+  let closed = false;
+  if (!$("#peek").hidden && !e.target.closest("#peek, #see")) {
+    $("#see").click();
+    closed = true;
+  }
+  if (lounge?.dismiss(e.target)) closed = true;
+  if (!$("#result").hidden && !e.target.closest("#result, #chat, #chatBtn, #feed")) {
+    $("#r-hide").click();
+    closed = true;
+  }
+  if (closed && e.target === board.cv) e.stopPropagation();
+}, true);
 
 const wantsTray = (n) => local("tray") ?? (innerWidth < 760 && n >= 24);
 const packPieces = () => board.pieces.map((p) => [Math.round(p.x), Math.round(p.y), p.rot, p.g, p.tray ? 1 : 0, p.fixed ? 1 : 0]);
@@ -421,14 +435,32 @@ async function onState(m) {
   lounge.state(m);
   drawRoom();
   if (m.status === "lobby") return;
-  if (board.round !== m.round || !board.pieces) {
+  const same = board.round === m.round && !!board.pieces;
+  // La votación pudo cambiar la cantidad de piezas; quien ya terminó su carrera se queda como está.
+  const resized = same && board.geo.n !== n && !(mode === "carrera" && board.done);
+  if (!same || resized) {
     building = true;
     try {
       const remote = mode === "coop";
-      const pieces = remote && m.pieces ? unpack(n, m.pieces.map(([, x, y, rot, g, fixed]) => [x, y, rot, g, 0, fixed])) : null;
-      const saved = remote ? null : read(sessionStorage, `room:${roomCode}:${m.round}`);
-      await build(m.cfg, m.seed, saved?.length === n ? saved : null, { remote, pieces });
+      let pieces = remote && m.pieces ? unpack(n, m.pieces.map(([, x, y, rot, g, fixed]) => [x, y, rot, g, 0, fixed])) : null;
+      let saved = remote ? null : resized ? packPieces() : read(sessionStorage, `room:${roomCode}:${m.round}`);
+      if (resized) board.release();
+      if (saved && saved.length !== n) {
+        // En carrera cada navegador traduce su propio avance a las piezas nuevas.
+        if (SIZES[saved.length]) {
+          const tray = resized ? board.useTray : wantsTray(n);
+          pieces = regrid(unpack(saved.length, saved), saved.length, n, board.geo ? board.playAspect() : 1.3);
+          setSpin(pieces, !!m.cfg.spin);
+          for (const p of pieces) p.tray = tray && !p.fixed && pieces.filter((q) => q.g === p.g).length === 1;
+        }
+        saved = null;
+      }
+      await build(m.cfg, m.seed, saved, { remote, pieces });
       board.round = m.round;
+      if (!remote) {
+        saveLocal();
+        send({ t: "progress", joined: board.joined });
+      }
     } catch (error) {
       toast(error.message, 6000);
     }
@@ -454,7 +486,7 @@ async function onState(m) {
   }
   setLocks(m.locks);
   controls();
-  status(mode === "coop" ? joinedCount(board.pieces) : board.joined);
+  status(mode === "coop" ? joinedCount(board.pieces) : board.done ? n : board.joined);
   if (mode === "coop" && m.status === "done") {
     board.finish();
     roomResult();

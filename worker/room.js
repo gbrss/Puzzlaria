@@ -1,6 +1,6 @@
 // Una sala = un Durable Object. Guarda el estado de la partida y reparte los mensajes.
 import { DurableObject } from "cloudflare:workers";
-import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY, tidy, TIDY_EVERY } from "../shared/rules.js";
+import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY, tidy, TIDY_EVERY, regrid } from "../shared/rules.js";
 import { EMOJIS, STICKERS } from "../shared/reactions.js";
 import { gameConfig, cleanName, json, fail } from "./util.js";
 
@@ -149,7 +149,10 @@ export class Sala extends DurableObject {
     if (!text) return;
     if (this.tooFast(this.talk, ws)) return;
     const { name, color } = this.state.players[me.id];
-    this.say({ id: me.id, name, color, text });
+    // La cita la arma el servidor a partir del original, así nadie pone palabras en boca de otro.
+    const quoted = (this.state.chat || []).find((m) => !m.sys && m.seq === msg.re);
+    const re = quoted && { seq: quoted.seq, id: quoted.id, name: quoted.name, color: quoted.color, text: quoted.text.slice(0, 90) };
+    this.say({ id: me.id, name, color, text, ...(re && { re }) });
     this.save();
   }
 
@@ -218,13 +221,19 @@ export class Sala extends DurableObject {
       if (result !== "cancel") this.say({ sys: true, text: "La votación no pasó" });
       return this.save();
     }
-    const restart = vote.n !== state.cfg.n;
+    const from = state.cfg.n;
     Object.assign(state.cfg, { n: vote.n, spin: vote.spin });
-    this.say({ sys: true, text: restart ? "Aprobado: se arma de nuevo" : `Aprobado: ahora ${vote.spin ? "con" : "sin"} giro` });
-    if (restart) return this.start();
-    // Solo cambia el giro: el avance se conserva.
+    const resized = vote.n !== from;
+    this.say({ sys: true, text: resized ? `Aprobado: ahora ${vote.n} piezas, se conserva el avance` : `Aprobado: ahora ${vote.spin ? "con" : "sin"} giro` });
+    if (resized) {
+      state.minN = Math.min(state.minN || from, vote.n);
+      // En carrera cada uno avisará su avance; mientras, se estima en proporción.
+      for (const p of Object.values(state.players)) p.joined = p.ms ? vote.n : Math.floor((p.joined * vote.n) / from);
+    }
     if (state.pieces) {
-      setSpin(state.pieces, vote.spin, rng(Date.now()));
+      const rand = rng(Date.now());
+      if (resized) state.pieces = regrid(state.pieces, from, vote.n, 1.3, rand);
+      setSpin(state.pieces, vote.spin, rand);
       for (const s of this.online()) s.ws.serializeAttachment({ id: s.id, held: null });
     }
     this.save();
@@ -291,7 +300,7 @@ export class Sala extends DurableObject {
         player.joined = joined;
       } else if (msg.t === "finish") {
         const ms = Date.now() - state.startAt;
-        if (ms < state.cfg.n * 400) return;
+        if (ms < Math.min(state.minN || state.cfg.n, state.cfg.n) * 400) return;
         player.joined = state.cfg.n;
         player.ms = ms;
         this.closeIfDone();
@@ -318,6 +327,7 @@ export class Sala extends DurableObject {
     state.vote = null;
     state.hintAt = 0;
     state.tidyAt = 0;
+    state.minN = state.cfg.n;
     state.seed = 1 + Math.floor(Math.random() * 1e9);
     state.startAt = Date.now() + COUNTDOWN;
     state.teamMs = 0;

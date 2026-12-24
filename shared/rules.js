@@ -99,6 +99,106 @@ export function tidy(pieces, n, aspect, skip = () => false) {
   return loose;
 }
 
+/**
+ * Pasa la partida a otra cantidad de piezas conservando lo armado y lo anclado.
+ * Cada pieza nueva hereda el bloque que cubría la mayor parte de su casilla: lo anclado sigue
+ * en su lugar, los bloques sueltos quedan donde estaban y el resto se reparte alrededor.
+ * Devuelve las piezas nuevas, sin girar las sueltas (de eso se encarga setSpin).
+ */
+export function regrid(old, from, to, aspect, rand = Math.random) {
+  const a = geometry(from), b = geometry(to);
+  const next = newPieces(to);
+  const size = new Map();
+  for (const p of old) size.set(p.g, (size.get(p.g) || 0) + 1);
+  const overlap = (i, pw, j, qw) => Math.max(0, Math.min((i + 1) * pw, (j + 1) * qw) - Math.max(i * pw, j * qw)) / qw;
+
+  // Bloques con avance, y qué parte de cada casilla nueva cubría cada uno.
+  const blocks = new Map();
+  for (const p of old) {
+    if (size.get(p.g) < 2 && !p.fixed) continue;
+    let block = blocks.get(p.g);
+    if (!block) blocks.set(p.g, (block = { ref: p, fixed: !!p.fixed, count: 0, cover: new Array(b.n).fill(0) }));
+    block.count++;
+    for (const q of next) block.cover[q.i] += overlap(p.c, a.pw, q.c, b.pw) * overlap(p.r, a.ph, q.r, b.ph);
+  }
+  const list = [...blocks.values()].sort((x, y) => y.count - x.count);
+  const owner = next.map((q) => {
+    let best = null;
+    for (const block of list) if (block.cover[q.i] > (best?.cover[q.i] ?? 0.5 - 1e-9)) best = block;
+    return best;
+  });
+
+  // Al pasar a piezas más grandes un bloque chico puede no llenar ninguna: se redondea a su favor.
+  const target = Math.ceil((joinedCount(old) * b.n) / a.n);
+  const near = (p, q) => Math.abs(p.c - q.c) + Math.abs(p.r - q.r) === 1;
+  for (const block of list) {
+    if (owner.filter(Boolean).length >= target) break;
+    const mine = next.filter((q) => owner[q.i] === block);
+    if (block.fixed ? mine.length : mine.some((p) => mine.some((q) => near(p, q)))) continue;
+    const open = next.filter((q) => !owner[q.i] || owner[q.i] === block);
+    const options = block.fixed ? open.map((p) => [p]) : open.flatMap((p) => open.filter((q) => p.i < q.i && near(p, q)).map((q) => [p, q]));
+    let best = null, score = 0;
+    for (const cells of options) {
+      const sum = cells.reduce((s, q) => s + block.cover[q.i], 0);
+      if (sum > score) [best, score] = [cells, sum];
+    }
+    for (const q of best || []) owner[q.i] = block;
+  }
+
+  // El avance nunca baja: si el redondeo quitó algo, se suma la vecina que más cubría cada bloque.
+  for (let taken = owner.filter(Boolean).length; taken < target; taken++) {
+    let best = null, by = null, score = 0;
+    for (const q of next) {
+      if (owner[q.i]) continue;
+      for (const p of next) {
+        const block = owner[p.i];
+        if (block && near(p, q) && block.cover[q.i] > score) [best, by, score] = [q, block, block.cover[q.i]];
+      }
+    }
+    if (!best) break;
+    owner[best.i] = by;
+  }
+
+  // Casillas vecinas del mismo bloque (o ancladas todas) forman un grupo.
+  const key = (i) => (owner[i] && (owner[i].fixed ? "fixed" : owner[i]));
+  const clusters = () => {
+    const seen = new Set(), found = [];
+    for (const start of next) {
+      if (!key(start.i) || seen.has(start)) continue;
+      const cells = [start];
+      seen.add(start);
+      for (const p of cells) {
+        for (const q of next) if (!seen.has(q) && near(p, q) && key(q.i) === key(start.i)) seen.add(q), cells.push(q);
+      }
+      found.push(cells);
+    }
+    return found;
+  };
+  let groups = clusters();
+  // Nunca se entrega terminado: la última pieza la ponen los jugadores.
+  if (groups.length === 1 && groups[0].length === b.n) {
+    const cover = (i) => owner[i].cover[i];
+    owner[next.reduce((low, q) => (cover(q.i) <= cover(low) ? q.i : low), 0)] = null;
+    groups = clusters();
+  }
+
+  for (const p of next) Object.assign(p, { x: rand() * W, y: rand() * H });
+  for (const cells of groups) {
+    const block = owner[cells[0].i];
+    if (!block.fixed && cells.length < 2) continue;
+    const { ref } = block;
+    const [rx, ry] = block.fixed ? [0, 0] : turned((ref.c + 0.5) * a.pw, (ref.r + 0.5) * a.ph, ref.rot);
+    const rot = block.fixed ? 0 : ref.rot;
+    for (const p of cells) {
+      const [x, y] = turned((p.c + 0.5) * b.pw, (p.r + 0.5) * b.ph, rot);
+      Object.assign(p, { x: (block.fixed ? 0 : ref.x - rx) + x, y: (block.fixed ? 0 : ref.y - ry) + y, rot, g: cells[0].i });
+      if (block.fixed) p.fixed = true;
+    }
+  }
+  tidy(next, to, aspect);
+  return next;
+}
+
 /** Mueve todo el grupo de la pieza i para que esa pieza quede en (x, y). */
 export function moveTo(pieces, i, x, y) {
   const p = pieces[i];

@@ -56,11 +56,35 @@ with sync_playwright() as p:
         print("ancladas:", [p[0] for p in anchored], "| no se mueven:", a.evaluate(fixed) == anchored, "| la vista sí se desplaza:", a.evaluate(f"() => JSON.stringify({BOARD}.cam)") != cam)
         a.click("#fit"); a.wait_for_timeout(300)
         say_before = b.is_visible("#chat")
-        a.click("#chatBtn"); say(a, "Vamos bien"); a.wait_for_timeout(500)
-        print("en partida, B con chat cerrado:", not say_before, "| aviso:", b.inner_text("#bubble") if b.is_visible("#bubble") else None, "| sin leer:", b.inner_text("#c-badge"))
-        b.screenshot(path=f"{OUT}/{mode}-bubble-m.png")
-        b.click("#chatBtn"); b.wait_for_timeout(400); b.screenshot(path=f"{OUT}/{mode}-chat-m.png"); b.click("#c-close")
+        a.click("#chatBtn"); say(a, "Vamos bien"); say(a, "Yo armo el cielo y tú el mar, así terminamos antes"); a.wait_for_timeout(500)
+        print("en partida, B con chat cerrado:", not say_before, "| a la vista:", b.locator("#feed .msg").all_inner_texts(), "| sin leer:", b.inner_text("#c-badge"))
+        b.screenshot(path=f"{OUT}/{mode}-msg-m.png")
+        a.wait_for_timeout(9500); print("después se van solos:", b.locator("#feed .msg").count())
+        say(a, "Otra"); b.wait_for_selector("#feed .msg"); b.click("#feed .msg"); b.wait_for_timeout(400)
+        print("tocar el mensaje abre el chat:", b.is_visible("#chat"), "| quedan:", b.locator("#feed .msg").count()); b.screenshot(path=f"{OUT}/{mode}-chat-m.png"); b.click("#c-close")
         a.screenshot(path=f"{OUT}/{mode}-chat.png"); a.click("#c-close")
+
+        # Responder: tocando el aviso, y tocando un mensaje del chat
+        say_b = lambda t: (b.fill("#c-text", t), b.press("#c-text", "Enter"))
+        a.click("#chatBtn"); say(a, "¿Empiezas por los bordes?"); b.wait_for_selector("#feed .msg"); b.click("#feed .msg >> nth=-1"); b.wait_for_timeout(300)
+        print("tocar el aviso prepara la respuesta:", b.inner_text("#c-re").replace("\n", " | "))
+        b.screenshot(path=f"{OUT}/{mode}-respondiendo-m.png"); say_b("Sí, por abajo"); a.wait_for_timeout(500)
+        print("A ve la cita:", a.locator("#c-list li").last.inner_text().replace("\n", " | "), "| barra cerrada:", b.is_hidden("#c-re"))
+        a.locator("#c-list li").last.click(); say(a, "Dale"); b.wait_for_timeout(500)
+        print("respuesta tocando el mensaje:", b.locator("#c-list li").last.inner_text().replace("\n", " | "))
+        a.screenshot(path=f"{OUT}/{mode}-respuestas.png")
+        a.locator("#c-list li .quote").last.click(); a.wait_for_timeout(300); print("tocar la cita no responde:", a.is_hidden("#c-re"))
+        a.locator("#c-list li .re").first.click(); a.click("#c-re-x"); print("cancelar:", a.is_hidden("#c-re"))
+
+        # Cerrar tocando afuera: el toque no mueve piezas
+        a.wait_for_timeout(300); layout = a.evaluate(f"() => JSON.stringify({BOARD}.pieces.map(p => [p.x, p.y]))")
+        px, py = a.evaluate(f"() => {{ const b = {BOARD}, p = b.pieces.filter(p => !p.fixed).sort((u, v) => u.x - v.x)[0]; return [(p.x - b.cam.x) * b.cam.k + b.cam.ox, (p.y - b.cam.y) * b.cam.k + b.cam.oy]; }}")
+        a.mouse.move(px, py); a.mouse.down(); a.mouse.move(px + 90, py + 60, steps=4); a.mouse.up(); a.wait_for_timeout(300)
+        print("chat se cierra afuera:", a.is_hidden("#chat"), "| sin mover piezas:", layout == a.evaluate(f"() => JSON.stringify({BOARD}.pieces.map(p => [p.x, p.y]))"))
+        a.click("#see"); a.mouse.click(20, 500); a.wait_for_timeout(200); print("vista previa se cierra afuera:", a.is_hidden("#peek"))
+        a.click("#voteBtn"); a.mouse.click(20, 500); a.wait_for_timeout(200); print("propuesta se cierra afuera:", a.is_hidden("#propose"))
+        b.click("#chat [data-tab='msg']"); b.mouse.click(195, 700); b.wait_for_timeout(300); print("celular, chat se cierra tocando abajo:", b.is_hidden("#chat"))
+        b.evaluate("() => document.querySelector('#feed').replaceChildren()")
 
         # Voto en contra: no cambia nada
         before = state(a)
@@ -84,14 +108,41 @@ with sync_playwright() as p:
         a.wait_for_selector("#vote", state="visible"); a.click("#v-yes"); a.wait_for_timeout(900); b.wait_for_timeout(200)
         print("sin giro:", state(a), "| B:", state(b))
 
-        # Cambiar piezas: arma de nuevo con cuenta regresiva
-        b.wait_for_timeout(200); b.click("#voteBtn"); b.click("#p-n button[value='24']"); b.click("#p-send")
-        a.wait_for_selector("#vote", state="visible"); a.click("#v-yes"); a.wait_for_timeout(900)
-        print("cuenta regresiva:", a.is_visible("#countdown"), "| A:", state(a), "| B:", state(b))
-        a.wait_for_timeout(3800); a.screenshot(path=f"{OUT}/{mode}-24.png")
+        # Cambiar piezas: se conserva lo armado, sin reiniciar el reloj
+        summary = f"() => {{ const b = {BOARD}; return {{n: b.pieces.length, armadas: b.joined, ancladas: b.pieces.filter(p => p.fixed).length, ronda: b.round, lista: !b.done}}; }}"
+        where = f"() => JSON.stringify({BOARD}.pieces.map(p => [Math.round(p.x), Math.round(p.y), p.g, !!p.fixed]))"
+        def resize(n):
+            b.wait_for_timeout(200); b.click("#voteBtn"); b.click(f"#p-n button[value='{n}']"); b.click("#p-send")
+            a.wait_for_selector("#vote", state="visible"); b.click("#chatBtn"); say(b, "Dale que sí"); b.click("#c-close"); a.wait_for_timeout(300)
+            a.screenshot(path=f"{OUT}/{mode}-vote-msg.png"); a.click("#v-yes"); a.wait_for_timeout(900); b.wait_for_timeout(600)
+        c = None
+        if mode == "carrera":
+            # Cata avanza, se va antes de la votación y vuelve después: traduce su avance guardado
+            c = page_for(browser, name="ausente"); c.goto(f"{URL}/sala/{code}"); c.fill("#l-name", "Cata"); c.click("#l-form button"); c.wait_for_function("() => document.querySelector('#table').board?.pieces"); c.wait_for_timeout(800)
+            solve_some(c, [1]); c.wait_for_timeout(300); c_before = c.evaluate(summary); c.goto("about:blank"); a.wait_for_timeout(500)
+        before, clock_before = a.evaluate(summary), a.inner_text("#time")
+        resize(24)
+        print("a 24:", before, "->", a.evaluate(summary), "| cuenta regresiva:", a.is_visible("#countdown"), "| reloj:", clock_before, "->", a.inner_text("#time"), "| B:", b.evaluate(summary))
+        if mode == "coop":
+            print("A y B ven lo mismo:", a.evaluate(where) == b.evaluate(where))
+        else:
+            print("panel de A:", a.inner_text("#players").replace("\n", " "))
+            c.goto(f"{URL}/sala/{code}"); c.wait_for_timeout(3000)
+            print("quien se había ido:", c_before, "->", c.evaluate(summary)); c.close()
+        a.screenshot(path=f"{OUT}/{mode}-24.png"); b.screenshot(path=f"{OUT}/{mode}-24-m.png")
+        resize(96); at96 = a.evaluate(summary); a.screenshot(path=f"{OUT}/{mode}-96.png")
+        resize(12); print("a 96:", at96, "| de vuelta a 12:", a.evaluate(summary))
+        a.wait_for_timeout(500)
         # Reconexión: el chat y la partida vuelven
-        b.reload(); b.wait_for_timeout(2500)
-        print("tras recargar B:", state(b), "| mensajes:", b.locator("#c-list li").count(), "| sin leer:", b.is_visible("#c-badge"))
+        before = b.evaluate(summary); b.reload(); b.wait_for_timeout(2500)
+        print("tras recargar B:", before, "->", b.evaluate(summary), "| mensajes:", b.locator("#c-list li").count())
+        # Se puede terminar la partida ya cambiada
+        for _ in range(3):
+            if a.is_visible("#result"): break
+            a.click("#fit"); a.wait_for_timeout(300)
+            solve_some(a, a.evaluate(f"() => {BOARD}.pieces.filter(p => p.i && !(p.fixed && {BOARD}.pieces[0].fixed)).map(p => p.i)"))
+            a.wait_for_timeout(900)
+        print("se termina:", a.is_visible("#result"), a.inner_text("#r-title") if a.is_visible("#result") else "")
 
     # Emojis y stickers: a toda la sala y a un solo jugador
     pages = []
