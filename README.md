@@ -9,6 +9,8 @@
 Rompecabezas en línea con ilustraciones originales que cobran vida al completarlas.<br>
 Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 
+### [▶ Jugar ahora](https://puzzlaria.zldxbrsss.workers.dev)
+
 ![Astro](https://img.shields.io/badge/Astro-7-f2b84b?style=for-the-badge&logo=astro&logoColor=white&labelColor=0e0c20)
 ![Workers](https://img.shields.io/badge/Cloudflare-Workers-f2b84b?style=for-the-badge&logo=cloudflare&logoColor=white&labelColor=0e0c20)
 ![Durable Objects](https://img.shields.io/badge/Durable_Objects-WebSockets-f2b84b?style=for-the-badge&labelColor=0e0c20)
