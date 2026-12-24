@@ -4,6 +4,7 @@ export const W = 1600;
 export const H = 1000;
 export const HINT_EVERY = 60_000; // una pista por minuto
 export const TIDY_EVERY = 30_000; // reagrupar, cada 30 segundos
+export const BUZZ_EVERY = 15_000; // zumbido a los demás, cada 15 segundos
 export const SIZES = { 12: [4, 3], 24: [6, 4], 48: [8, 6], 96: [12, 8] };
 
 export function rng(seed) {

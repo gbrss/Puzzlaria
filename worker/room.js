@@ -1,6 +1,6 @@
 // Una sala = un Durable Object. Guarda el estado de la partida y reparte los mensajes.
 import { DurableObject } from "cloudflare:workers";
-import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY, tidy, TIDY_EVERY, regrid } from "../shared/rules.js";
+import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY, tidy, TIDY_EVERY, regrid, BUZZ_EVERY } from "../shared/rules.js";
 import { EMOJIS, STICKERS } from "../shared/reactions.js";
 import { gameConfig, cleanName, json, fail } from "./util.js";
 
@@ -133,6 +133,7 @@ export class Sala extends DurableObject {
       chat: s.chat || [], vote: this.publicVote(),
       hintIn: Math.max(0, (s.hintAt || 0) + HINT_EVERY - Date.now()),
       tidyIn: Math.max(0, (s.tidyAt || 0) + TIDY_EVERY - Date.now()),
+      buzzIn: Math.max(0, (s.players[you]?.buzzAt || 0) + BUZZ_EVERY - Date.now()),
     };
   }
 
@@ -179,6 +180,19 @@ export class Sala extends DurableObject {
     const { name, color } = this.state.players[me.id];
     const out = { t: "react", kind: msg.kind, id: msg.id, from: me.id, name, color, to, toName: to ? this.state.players[to].name : "" };
     for (const s of online) if (!to || s.id === to || s.id === me.id) this.send(s.ws, out);
+  }
+
+  /** Sacude a todos los demás; cada jugador puede hacerlo cada 15 segundos. */
+  buzz(ws, me) {
+    const player = this.state.players[me.id];
+    const wait = (player.buzzAt || 0) + BUZZ_EVERY - Date.now();
+    if (wait > 0) return this.send(ws, { t: "buzz", left: wait });
+    const others = this.online().filter((s) => s.id !== me.id);
+    if (!others.length) return;
+    player.buzzAt = Date.now();
+    for (const s of others) this.send(s.ws, { t: "buzz", name: player.name });
+    this.send(ws, { t: "buzz", left: BUZZ_EVERY });
+    return this.save();
   }
 
   /* ---------- votación ---------- */
@@ -269,6 +283,7 @@ export class Sala extends DurableObject {
 
     if (msg.t === "chat") return this.chat(ws, me, msg);
     if (msg.t === "react") return this.react(ws, me, msg);
+    if (msg.t === "buzz") return this.buzz(ws, me);
     if (msg.t === "start") {
       if (isHost && state.status !== "playing") this.start();
       return;

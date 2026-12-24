@@ -15,12 +15,12 @@ import Base from "../layouts/Base.astro";
   </header>
   <div class="progress"><i id="bar"></i></div>
 
-  <aside id="players" class="glass" hidden></aside>
+  <aside id="players" class="glass" hidden><button type="button" id="buzz" class="buzz" data-cool="buzz" title="Despertar a los demás" hidden><i>📳</i>Zumbido</button></aside>
 
   <nav class="tools glass" id="tools">
     <button id="see" data-icon="◉">Vista</button>
-    <button id="hint" data-icon="✦">Pista</button>
-    <button id="tidy" data-icon="▦">Reagrupar</button>
+    <button id="hint" data-cool="hint" data-icon="✦">Pista</button>
+    <button id="tidy" data-cool="tidy" data-icon="▦">Reagrupar</button>
     <button id="fit" data-icon="⌖">Centrar</button>
     <button id="turn" data-icon="⟳">Girar</button>
     <button id="trayBtn" data-icon="▤">Bandeja</button>
@@ -28,6 +28,8 @@ import Base from "../layouts/Base.astro";
   </nav>
   <div id="tray" class="glass" hidden></div>
   <img id="peek" alt="Imagen completa" hidden />
+
+  <div id="alarm" hidden><div><span>⏰</span><b>¡Despierta!</b><small id="alarm-who"></small></div></div>
 
   <section id="lobby" class="overlay" hidden>
     <div class="sheet glass">
@@ -49,6 +51,7 @@ import Base from "../layouts/Base.astro";
           <a class="btn whats" id="l-whats" target="_blank" rel="noopener">Enviar por WhatsApp</a>
         </div>
         <ul id="l-players"></ul>
+        <button type="button" id="l-buzz" class="buzz" data-cool="buzz" title="Despertar a los demás" hidden><i>📳</i>Zumbido</button>
         <div id="l-host">
           <div class="pick">
             <select id="l-img" aria-label="Imagen"></select>
@@ -256,11 +259,11 @@ import Base from "../layouts/Base.astro";
   #vote u i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--rose), var(--gold)); transform-origin: left; }
   @media (max-width: 760px) {
     #chat:not(.inline) { left: 8px; right: 8px; top: calc(62px + env(safe-area-inset-top)); width: auto; height: min(52dvh, 420px); }
-    #vote { top: calc(112px + env(safe-area-inset-top)); }
-    #feed { top: calc(112px + env(safe-area-inset-top)); max-width: min(270px, 76vw); }
+    #vote { top: var(--below, calc(112px + env(safe-area-inset-top))); }
+    #feed { top: var(--below, calc(112px + env(safe-area-inset-top))); max-width: min(270px, 76vw); }
   }
   /* Con una votación abierta, los mensajes bajan para no taparla. */
-  @media (max-width: 1060px) { #feed.low { top: calc(262px + env(safe-area-inset-top)); } }
+  @media (max-width: 1060px) { #feed.low { top: calc(var(--below, calc(112px + env(safe-area-inset-top))) + 150px); } }
   /* ---------- reacciones que llegan ---------- */
   #reactions { position: absolute; z-index: 10; left: 0; right: 0; bottom: calc(180px + env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: flex-end; gap: 6px; pointer-events: none; }
   .rx { display: flex; flex-direction: column; align-items: center; animation: rx-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both; transition: opacity 0.35s, transform 0.35s; }
@@ -295,4 +298,20 @@ import Base from "../layouts/Base.astro";
   #players .pl[role="button"] { pointer-events: auto; cursor: pointer; }
   #l-players li[role="button"] { cursor: pointer; }
   #toast { position: absolute; z-index: 9; top: calc(70px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: #17142f; font-weight: 800; font-size: 14px; animation: pop 0.3s; }
+  .buzz { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid rgba(255, 190, 80, 0.55); border-radius: 999px; background: rgba(255, 190, 80, 0.14); color: var(--gold); font: 800 12.5px var(--body); cursor: pointer; pointer-events: auto; }
+  .buzz[hidden] { display: none; }
+  .buzz i { font-style: normal; }
+  .buzz:not(:disabled):hover i { animation: ring 0.4s linear infinite; }
+  .buzz:disabled { opacity: 0.6; cursor: default; font-variant-numeric: tabular-nums; }
+  .buzz[data-wait]::after { content: attr(data-wait); }
+  #l-buzz { margin: 0 auto 12px; }
+  @keyframes ring { 25% { transform: rotate(-18deg); } 75% { transform: rotate(18deg); } }
+  #alarm { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; pointer-events: none; box-shadow: inset 0 0 0 5px var(--gold), inset 0 0 70px rgba(255, 180, 60, 0.65); animation: flash 0.45s ease-in-out infinite alternate; }
+  #alarm[hidden] { display: none; }
+  #alarm div { display: grid; justify-items: center; gap: 2px; padding: 18px 30px 16px; border: 2px solid var(--gold); border-radius: 26px; background: rgba(28, 24, 56, 0.95); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55); text-align: center; animation: pop 0.3s; }
+  #alarm span { font-size: 66px; line-height: 1.1; animation: ring 0.18s linear infinite; }
+  #alarm b { font: 800 30px var(--display); color: var(--gold); }
+  #alarm small { color: var(--soft); font-weight: 700; font-size: 14px; }
+  @keyframes flash { from { opacity: 0.75; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #alarm, #alarm span, .buzz i { animation: none !important; } }
 </style>

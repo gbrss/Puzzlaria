@@ -1,7 +1,7 @@
 import { Board } from "../game/board.js";
 import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
 import { sfx, soundOn, toggleSound } from "../game/audio.js";
-import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, HINT_EVERY, TIDY_EVERY, regrid } from "../../shared/rules.js";
+import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, HINT_EVERY, TIDY_EVERY, regrid, BUZZ_EVERY } from "../../shared/rules.js";
 import { social } from "./social.js";
 
 const $ = (s) => document.querySelector(s);
@@ -43,8 +43,8 @@ function toast(text, ms = 2600) {
 
 /* ---------- mesa y barra ---------- */
 let mode = "solo";
-const EVERY = { hint: HINT_EVERY, tidy: TIDY_EVERY };
-const until = { hint: 0, tidy: 0 }; // en salas, cuándo vuelven a estar disponibles
+const EVERY = { hint: HINT_EVERY, tidy: TIDY_EVERY, buzz: BUZZ_EVERY };
+const until = { hint: 0, tidy: 0, buzz: 0 }; // en salas, cuándo vuelven a estar disponibles
 let game = null; // datos de la partida en curso
 const board = new Board($("#table"), $("#tray"), {
   onChange: () => (mode === "solo" ? soloChange() : raceChange()),
@@ -123,8 +123,8 @@ function waitFor(kind) {
   return at == null ? 0 : Math.max(0, at + EVERY[kind] - game.time);
 }
 function paintWaits() {
-  for (const kind in EVERY) {
-    const button = $("#" + kind);
+  for (const button of document.querySelectorAll("[data-cool]")) {
+    const kind = button.dataset.cool;
     const s = Math.ceil(waitFor(kind) / 1000);
     const text = s ? s + "s" : "";
     if ((button.dataset.wait || "") === text) continue;
@@ -372,6 +372,12 @@ function handle(m) {
   if (!room) return;
   if (m.t === "chat") lounge.add(m.message);
   else if (m.t === "react") lounge.react(m);
+  else if (m.t === "buzz") {
+    if (m.name) return buzzed(m.name);
+    until.buzz = performance.now() + m.left;
+    paintWaits();
+    if (m.left === BUZZ_EVERY) toast("📳 Zumbido enviado", 1600);
+  }
   else if (m.t === "hint" || m.t === "tidy") {
     until[m.t] = performance.now() + m.left;
     paintWaits();
@@ -431,6 +437,7 @@ async function onState(m) {
   room.startAt = performance.now() + m.startIn;
   until.hint = performance.now() + m.hintIn;
   until.tidy = performance.now() + m.tidyIn;
+  until.buzz = performance.now() + m.buzzIn;
   header(`${modeName()} · Sala ${roomCode}`);
   lounge.state(m);
   drawRoom();
@@ -517,6 +524,8 @@ function drawRoom() {
   lounge.place(lobby);
   lounge.players(room.players, room.you);
   lounge.canPropose(room.status === "playing" && !board.done);
+  const alone = !room.players.some((p) => p.online && p.id !== room.you);
+  $("#buzz").hidden = $("#l-buzz").hidden = alone;
   $("#l-join").hidden = true;
   $("#l-room").hidden = false;
   if (lobby) {
@@ -551,7 +560,7 @@ function drawRoom() {
       row.append(el("u", {}, fill));
     }
     return aimable(row, p);
-  }));
+  }), $("#buzz"));
   if (room.cfg.mode === "carrera" && (player(room.you)?.ms || room.status === "done")) roomResult();
   if (room.cfg.mode === "coop" && board.done) roomResult();
 }
@@ -599,6 +608,42 @@ $("#l-copy").onclick = async () => {
   }
 };
 const fillImages = () => $("#l-img").replaceChildren(...groupedOptions([...custom.map((i) => ({ id: i.id, name: i.title, tag: i.tag || "Subidas" })), ...scenes]));
+
+// En el celular la tira de jugadores puede ocupar varias líneas: los avisos van debajo de ella.
+new ResizeObserver(() => {
+  const { height, bottom } = $("#players").getBoundingClientRect();
+  if (height) document.documentElement.style.setProperty("--below", `${Math.round(bottom) + 8}px`);
+  else document.documentElement.style.removeProperty("--below");
+}).observe($("#players"));
+
+/* ---------- zumbido ---------- */
+for (const button of [$("#buzz"), $("#l-buzz")]) {
+  button.onclick = () => {
+    if (!waitFor("buzz")) send({ t: "buzz" });
+  };
+}
+const TITLE = document.title;
+let buzzedAt = -1e9;
+function buzzed(name) {
+  if (document.hidden) document.title = `📳 ¡${name} te llama!`;
+  // Si varios zumban a la vez, se sacude una sola vez.
+  if (performance.now() - buzzedAt < 2500) return toast(`📳 ${name} también te llama`);
+  buzzedAt = performance.now();
+  sfx.buzz();
+  try { navigator.vibrate?.([350, 120, 350, 120, 500]); } catch {}
+  const alarm = $("#alarm");
+  $("#alarm-who").textContent = `${name} te está llamando`;
+  alarm.hidden = false;
+  clearTimeout(buzzed.timer);
+  buzzed.timer = setTimeout(() => (alarm.hidden = true), 2200);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const steps = Array.from({ length: 22 }, (_, i) => {
+    const fade = 1 - i / 22;
+    return { transform: `translate(${(i % 2 ? -14 : 14) * fade}px, ${(i % 3 - 1) * 8 * fade}px) rotate(${(i % 2 ? -0.9 : 0.9) * fade}deg)` };
+  });
+  document.body.animate([...steps, { transform: "none" }], { duration: 1100 });
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = TITLE; });
 
 /* ---------- reloj ---------- */
 let last = performance.now(), shown = -1;
