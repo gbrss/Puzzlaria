@@ -215,9 +215,8 @@ export class Board {
         return;
       }
       let p = this.locked ? null : this.hit(e.clientX, e.clientY);
-      // Tocar lo anclado no hace nada: ni se gira ni se arrastra la mesa.
-      if (p?.fixed) return;
-      if (p && this.locks.has(p.g)) p = null;
+      // Lo anclado no se toma: arrastrar ahí desplaza la vista, como en un espacio vacío.
+      if (p && (p.fixed || this.locks.has(p.g))) p = null;
       this.startDrag(p, e.clientX, e.clientY);
     }, o);
 
