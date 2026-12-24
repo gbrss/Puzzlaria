@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SIZES, newPieces, scatter, hint, isComplete, rotate, snap, rng, geometry, setSpin, tally, moveTo, joinedCount, settle } from "../shared/rules.js";
+import { SIZES, newPieces, scatter, hint, isComplete, rotate, snap, rng, geometry, setSpin, tally, moveTo, joinedCount, settle, tidy, W, H } from "../shared/rules.js";
 
 test("con pistas se completa cualquier tamaño, con y sin giro", () => {
   for (const n of Object.keys(SIZES).map(Number)) {
@@ -91,4 +91,28 @@ test("lo que se une a lo anclado queda anclado, sin mover el ancla", () => {
   assert.equal(settle(pieces, 12, 1).joined, true);
   assert.ok(pieces[1].fixed);
   assert.deepEqual([pieces[0].x, pieces[1].x, pieces[1].y], [pw / 2, 1.5 * pw, ph / 2]);
+});
+
+test("reagrupar ordena las sueltas alrededor, sin tocar lo armado ni lo anclado", () => {
+  for (const n of Object.keys(SIZES).map(Number)) {
+    const { pw, ph } = geometry(n);
+    const pieces = newPieces(n);
+    scatter(pieces, n, true, 1, rng(n + 1));
+    Object.assign(pieces[0], { x: pw / 2, y: ph / 2, rot: 0 });
+    settle(pieces, n, 0);
+    Object.assign(pieces[2], { x: 700, y: 400, rot: 0 });
+    Object.assign(pieces[3], { x: 700 + pw, y: 400, rot: 0 });
+    snap(pieces, n, 3);
+    for (const p of pieces.slice(4)) Object.assign(p, { x: W / 2, y: H / 2, tray: p.i % 2 === 0 });
+    const keep = [0, 2, 3].map((i) => [pieces[i].x, pieces[i].y]);
+    const turns = pieces.map((p) => p.rot);
+    const moved = tidy(pieces, n, 0.6);
+    assert.equal(moved.length, n - 3);
+    assert.deepEqual([0, 2, 3].map((i) => [pieces[i].x, pieces[i].y]), keep);
+    assert.deepEqual(pieces.map((p) => p.rot), turns);
+    for (const p of moved) {
+      assert.ok(!p.tray && (p.x < 0 || p.x > W || p.y < 0 || p.y > H), `${n}: fuera del tablero`);
+      for (const q of pieces) if (q !== p) assert.ok(Math.abs(p.x - q.x) >= pw * 1.1 || Math.abs(p.y - q.y) >= ph * 1.1, `${n}: sin encimarse`);
+    }
+  }
 });

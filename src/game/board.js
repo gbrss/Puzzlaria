@@ -1,5 +1,5 @@
 // La mesa: recorta las piezas, las dibuja y atiende mouse, dedos y bandeja.
-import { W, H, rng, geometry, turned, members, moveTo, rotate, settle, scatter, hint, joinedCount, isComplete } from "../../shared/rules.js";
+import { W, H, rng, geometry, turned, members, moveTo, rotate, settle, tidy, scatter, hint, joinedCount, isComplete } from "../../shared/rules.js";
 import { sfx } from "./audio.js";
 
 const TAU = Math.PI * 2;
@@ -279,6 +279,7 @@ export class Board {
   }
 
   startDrag(p, x, y) {
+    if (p) delete p.glide;
     this.drag = { p, x, y, x0: x, y0: y, moved: false };
     if (!p) return;
     this.raise(p.g);
@@ -382,6 +383,45 @@ export class Board {
     this.dirty = true;
   }
 
+  /* ---------- reagrupar ---------- */
+  /** Solo en modo local: saca las sueltas de la bandeja y las ordena alrededor. */
+  tidy() {
+    if (this.locked) return false;
+    const from = this.positions();
+    const useTray = this.useTray;
+    this.useTray = false;
+    this.renderTray(); // sin la bandeja cambia el espacio disponible
+    if (!tidy(this.pieces, this.geo.n, this.playAspect()).length) {
+      this.useTray = useTray;
+      this.renderTray();
+      return false;
+    }
+    this.renderTray();
+    this.fit();
+    this.glide(from);
+    return true;
+  }
+
+  /** Dónde se ve cada pieza ahora; las de la bandeja parten desde abajo. */
+  positions() {
+    const r = this.cv.getBoundingClientRect();
+    const below = this.world(r.left + r.width / 2, r.bottom);
+    return this.pieces.map((p) => (p.tray ? below : [p.x, p.y]));
+  }
+
+  /** Desliza las piezas desde donde estaban hasta donde quedaron. */
+  glide(from) {
+    sfx.turn();
+    if (reduced()) return void (this.dirty = true);
+    const at = performance.now();
+    this.pieces.forEach((p, i) => {
+      const dx = from[i][0] - p.x, dy = from[i][1] - p.y;
+      if (dx || dy) p.glide = { dx, dy, at };
+    });
+    this.glideUntil = at + 650;
+    this.dirty = true;
+  }
+
   /* ---------- bandeja ---------- */
   setTray(on) {
     this.useTray = on;
@@ -471,7 +511,7 @@ export class Board {
     const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
     this.last = now;
     if (!this.pieces) return;
-    if (this.dirty || this.done || this.sparks.length || this.confetti.length || this.cursors.size) {
+    if (this.dirty || this.done || now < this.glideUntil || this.sparks.length || this.confetti.length || this.cursors.size) {
       this.dirty = false;
       this.draw(now, dt);
     }
@@ -494,7 +534,7 @@ export class Board {
       cx.strokeStyle = "rgba(242,184,75,.4)";
       cx.lineWidth = 2 / cam.k;
       cx.strokeRect(0, 0, W, H);
-      this.drawPieces(cx);
+      this.drawPieces(cx, now);
     }
     if (this.done) this.drawWon(cx, since, fade);
     this.sparks = this.sparks.filter((s) => (s.life -= dt * 1.7) > 0);
@@ -524,7 +564,7 @@ export class Board {
     }
   }
 
-  drawPieces(cx) {
+  drawPieces(cx, now = performance.now()) {
     const { pw, ph } = this.geo, m = this.margin, S = this.scale;
     const size = new Map();
     for (const p of this.pieces) size.set(p.g, (size.get(p.g) || 0) + 1);
@@ -534,7 +574,14 @@ export class Board {
       const { path, sprite } = this.shapes[p.i];
       const lock = this.locks.get(p.g);
       cx.save();
-      cx.translate(p.x, p.y);
+      let { x, y } = p;
+      if (p.glide) {
+        const left = 1 - Math.min(1, Math.max(0, now - p.glide.at) / 550);
+        x += p.glide.dx * left ** 3;
+        y += p.glide.dy * left ** 3;
+        if (!left) delete p.glide;
+      }
+      cx.translate(x, y);
       if (!p.fixed && (size.get(p.g) === 1 || p.g === held || lock)) {
         const up = p.g === held || lock ? 18 : 7;
         cx.save();

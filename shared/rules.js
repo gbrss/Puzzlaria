@@ -3,6 +3,7 @@
 export const W = 1600;
 export const H = 1000;
 export const HINT_EVERY = 60_000; // una pista por minuto
+export const TIDY_EVERY = 30_000; // reagrupar, cada 30 segundos
 export const SIZES = { 12: [4, 3], 24: [6, 4], 48: [8, 6], 96: [12, 8] };
 
 export function rng(seed) {
@@ -31,8 +32,8 @@ export function newPieces(n) {
 
 export const members = (pieces, g) => pieces.filter((p) => p.g === g);
 
-/** Reparte las piezas fuera del tablero, buscando que se vean lo más grandes posible. */
-export function scatter(pieces, n, spin, aspect, rand) {
+/** Casillas en torno al tablero para `count` piezas, en la grilla que las deja verse más grandes. */
+function around(n, count, aspect, free = () => true) {
   const { pw, ph } = geometry(n);
   const cw = pw * 1.5;
   const ch = ph * 1.5;
@@ -44,15 +45,22 @@ export function scatter(pieces, n, spin, aspect, rand) {
         for (let j = 0; j < h; j++) {
           const x = W / 2 + (i - (w - 1) / 2) * cw;
           const y = H / 2 + (j - (h - 1) / 2) * ch;
-          if (Math.abs(x - W / 2) > (W + pw) / 2 + pw * 0.15 || Math.abs(y - H / 2) > (H + ph) / 2 + ph * 0.15) slots.push([x, y]);
+          const outside = Math.abs(x - W / 2) > (W + pw) / 2 + pw * 0.15 || Math.abs(y - H / 2) > (H + ph) / 2 + ph * 0.15;
+          if (outside && free(x, y)) slots.push([x, y]);
         }
       }
-      if (slots.length < pieces.length) continue;
+      if (slots.length < count) continue;
       const k = Math.min(aspect / Math.max(W, w * cw), 1 / Math.max(H, h * ch)) - slots.length * 1e-9;
       if (!best || k > best.k) best = { k, slots };
     }
   }
-  const slots = best.slots;
+  return best?.slots ?? null;
+}
+
+/** Reparte las piezas fuera del tablero, buscando que se vean lo más grandes posible. */
+export function scatter(pieces, n, spin, aspect, rand) {
+  const { pw, ph } = geometry(n);
+  const slots = around(n, pieces.length, aspect);
   for (let i = slots.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [slots[i], slots[j]] = [slots[j], slots[i]];
@@ -63,6 +71,32 @@ export function scatter(pieces, n, spin, aspect, rand) {
     p.rot = spin ? Math.floor(rand() * 4) : 0;
     p.g = p.i;
   });
+}
+
+/**
+ * Ordena las piezas sueltas (también las de la bandeja) alrededor del tablero, sin girarlas.
+ * Los bloques armados, lo anclado y lo que alguien tiene tomado no se mueven. Devuelve las movidas.
+ */
+export function tidy(pieces, n, aspect, skip = () => false) {
+  const { pw, ph } = geometry(n);
+  const size = new Map();
+  for (const p of pieces) size.set(p.g, (size.get(p.g) || 0) + 1);
+  const loose = pieces.filter((p) => !p.fixed && size.get(p.g) === 1 && !skip(p.g));
+  if (!loose.length) return loose;
+  const moving = new Set(loose);
+  const busy = pieces.filter((p) => !moving.has(p) && !p.tray);
+  const free = (x, y) => !busy.some((q) => Math.abs(q.x - x) < pw * 1.1 && Math.abs(q.y - y) < ph * 1.1);
+  const ring = ([x, y]) => Math.max(Math.abs(x - W / 2) / W, Math.abs(y - H / 2) / H);
+  const angle = (x, y) => Math.atan2((y - H / 2) / H, (x - W / 2) / W);
+  // Las casillas más pegadas al tablero, y cada pieza hacia la de su mismo lado.
+  const slots = (around(n, loose.length, aspect, free) || around(n, loose.length, aspect))
+    .sort((a, b) => ring(a) - ring(b)).slice(0, loose.length)
+    .sort((a, b) => angle(...a) - angle(...b));
+  [...loose].sort((a, b) => angle(a.x, a.y) - angle(b.x, b.y)).forEach((p, i) => {
+    [p.x, p.y] = slots[i];
+    p.tray = false;
+  });
+  return loose;
 }
 
 /** Mueve todo el grupo de la pieza i para que esa pieza quede en (x, y). */

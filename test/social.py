@@ -124,19 +124,40 @@ with sync_playwright() as p:
     s = page_for(browser, name="pista"); s.goto(f"{URL}/jugar/?img=faro&n=24&spin=0"); s.wait_for_timeout(1500)
     s.click("#hint"); s.wait_for_timeout(1200); first = s.evaluate(count)
     s.click("#hint", force=True); s.wait_for_timeout(300)
-    print("pista individual:", first, "->", s.evaluate(count), "|", s.inner_text("#hint"), s.is_disabled("#hint"))
-    s.reload(); s.wait_for_timeout(1500); print("tras recargar:", s.inner_text("#hint"), s.is_disabled("#hint"))
-    s.wait_for_timeout(60000); print("al minuto:", s.inner_text("#hint"), s.is_disabled("#hint"))
+    print("pista individual:", first, "->", s.evaluate(count), "|", s.get_attribute("#hint", "data-wait"), s.is_disabled("#hint"))
+    s.reload(); s.wait_for_timeout(1500); print("tras recargar:", s.get_attribute("#hint", "data-wait"), s.is_disabled("#hint"))
+    s.wait_for_timeout(60000); print("al minuto:", s.get_attribute("#hint", "data-wait"), s.is_disabled("#hint"))
     a = page_for(browser, name="pista-A"); a.goto(URL)
     code = a.evaluate("fetch('/api/rooms', {method:'POST', body: JSON.stringify({img:'faro', n:24, spin:0, mode:'coop'})}).then(r => r.json()).then(d => d.code)")
     b = page_for(browser, 390, 780, True, "pista-B"); join(a, code, "Ana"); join(b, code, "Beto")
     a.click("#l-start"); a.wait_for_timeout(4300); a.click("#hint"); a.wait_for_timeout(900)
-    print("en equipo A:", a.inner_text("#hint"), "| B:", b.inner_text("#hint"), b.is_disabled("#hint"), b.inner_text("#toast"))
+    print("en equipo A:", a.get_attribute("#hint", "data-wait"), "| B:", b.get_attribute("#hint", "data-wait"), b.is_disabled("#hint"), b.inner_text("#toast"))
     # Aunque alguien se salte el botón, el servidor no entrega otra
     before = a.evaluate(count)
     answer = a.evaluate("""code => new Promise(done => { const ws = new WebSocket(`ws://${location.host}/ws/${code}?key=${crypto.randomUUID()}&name=Trampa`);
       ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'state') ws.send(JSON.stringify({t:'hint'})); if (m.t === 'hint') { ws.close(); done(m.left > 0 && !m.by); } }; })""", code)
     a.wait_for_timeout(500); print("servidor rechaza:", answer, a.evaluate(count) == before)
+
+    # Reagrupar: individual con bandeja (celular), carrera y en equipo
+    singles = f"() => {{ const b = {BOARD}; const size = {{}}; for (const p of b.pieces) size[p.g] = (size[p.g] || 0) + 1; return b.pieces.filter(p => !p.fixed && size[p.g] === 1); }}"
+    around = f"() => {{ const b = {BOARD}; const loose = ({singles})(); return loose.every(p => !p.tray && (p.x < 0 || p.x > 1600 || p.y < 0 || p.y > 1000)); }}"
+    fixed = f"() => JSON.stringify({BOARD}.pieces.filter(p => p.fixed).map(p => [p.i, p.x, p.y]))"
+    m = page_for(browser, 390, 780, True, "orden"); m.goto(f"{URL}/jugar/?img=faro&n=24&spin=1"); m.wait_for_timeout(1500)
+    m.click("#hint"); m.wait_for_timeout(300); m.screenshot(path=f"{OUT}/orden-antes.png")
+    kept, turns = m.evaluate(fixed), m.evaluate(f"() => {BOARD}.pieces.map(p => p.rot).join()")
+    print("antes, en bandeja:", m.locator(".thumb").count())
+    m.click("#tidy"); m.wait_for_timeout(900); m.screenshot(path=f"{OUT}/orden-m.png")
+    print("reagrupadas alrededor:", m.evaluate(around), "| en bandeja:", m.locator(".thumb").count(), "| sin girar:", turns == m.evaluate(f"() => {BOARD}.pieces.map(p => p.rot).join()"), "| ancladas igual:", kept == m.evaluate(fixed), "| espera:", m.get_attribute("#tidy", "data-wait"), m.is_disabled("#tidy"))
+    m.click("#trayBtn"); m.wait_for_timeout(300); print("vuelven a la bandeja:", m.locator(".thumb").count())
+    for mode in ("coop", "carrera"):
+        a = page_for(browser, name="orden-A" + mode); a.goto(URL)
+        code = a.evaluate("m => fetch('/api/rooms', {method:'POST', body: JSON.stringify({img:'faro', n:24, spin:0, mode:m})}).then(r => r.json()).then(d => d.code)", mode)
+        b = page_for(browser, 390, 780, True, "orden-B" + mode); join(a, code, "Ana"); join(b, code, "Beto")
+        a.click("#l-start"); a.wait_for_timeout(4300); b.wait_for_timeout(200)
+        where = f"() => JSON.stringify({BOARD}.pieces.map(p => [Math.round(p.x), Math.round(p.y)]))"
+        solve_some(a, [1]); a.wait_for_timeout(300); before_b = b.evaluate(where)
+        a.click("#tidy"); a.wait_for_timeout(900); b.wait_for_timeout(200); a.screenshot(path=f"{OUT}/orden-{mode}.png")
+        print(mode, "A ordenado:", a.evaluate(around), "| B cambia:", before_b != b.evaluate(where), "| B igual que A:", a.evaluate(where) == b.evaluate(where), "| espera B:", b.get_attribute("#tidy", "data-wait"))
 
     # Sin respuesta: la votación vence sola
     a = page_for(browser, name="vence-A"); a.goto(URL)

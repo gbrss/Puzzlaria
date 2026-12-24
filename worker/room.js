@@ -1,6 +1,6 @@
 // Una sala = un Durable Object. Guarda el estado de la partida y reparte los mensajes.
 import { DurableObject } from "cloudflare:workers";
-import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY } from "../shared/rules.js";
+import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY, tidy, TIDY_EVERY } from "../shared/rules.js";
 import { EMOJIS, STICKERS } from "../shared/reactions.js";
 import { gameConfig, cleanName, json, fail } from "./util.js";
 
@@ -132,6 +132,7 @@ export class Sala extends DurableObject {
       pieces: s.pieces?.map(pack) ?? null, locks: this.locks(),
       chat: s.chat || [], vote: this.publicVote(),
       hintIn: Math.max(0, (s.hintAt || 0) + HINT_EVERY - Date.now()),
+      tidyIn: Math.max(0, (s.tidyAt || 0) + TIDY_EVERY - Date.now()),
     };
   }
 
@@ -316,6 +317,7 @@ export class Sala extends DurableObject {
     state.round++;
     state.vote = null;
     state.hintAt = 0;
+    state.tidyAt = 0;
     state.seed = 1 + Math.floor(Math.random() * 1e9);
     state.startAt = Date.now() + COUNTDOWN;
     state.teamMs = 0;
@@ -345,6 +347,16 @@ export class Sala extends DurableObject {
       this.broadcast({ t: "locks", locks: this.locks() });
     };
 
+    if (msg.t === "tidy") {
+      const wait = (state.tidyAt || 0) + TIDY_EVERY - Date.now();
+      if (wait > 0) return this.send(ws, { t: "tidy", left: wait });
+      const held = new Set(this.online().map((s) => s.held).filter((g) => g !== null));
+      const aspect = Math.max(0.4, Math.min(2.5, Number(msg.aspect) || 1.3));
+      if (!tidy(pieces, cfg.n, aspect, (g) => held.has(g)).length) return;
+      state.tidyAt = Date.now();
+      this.broadcast({ t: "tidy", left: TIDY_EVERY, by: me.id, list: pieces.map(pack) });
+      return this.save();
+    }
     if (msg.t === "hint") {
       // Una por minuto para toda la mesa; el servidor lleva la cuenta.
       const wait = (state.hintAt || 0) + HINT_EVERY - Date.now();
