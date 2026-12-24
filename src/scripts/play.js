@@ -1,12 +1,16 @@
 import { Board } from "../game/board.js";
 import { sceneById } from "../game/scenes.js";
 import { sfx, soundOn, toggleSound } from "../game/audio.js";
-import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, HINT_EVERY, TIDY_EVERY, regrid, BUZZ_EVERY } from "../../shared/rules.js";
+import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, geometry, HINT_EVERY, TIDY_EVERY, regrid, BUZZ_EVERY } from "../../shared/rules.js";
 import { social } from "./social.js";
 import { picker } from "./picker.js";
 import { allItems, livePreview, still } from "./preview.js";
 import { album, collect } from "./album.js";
 import { openGuide, closeGuide, guideSeen } from "./guide.js";
+import { playMusic, toggleMusic, musicOn } from "../game/music.js";
+import { sharePostcard, whatsapp } from "./share.js";
+import { dailyState, finishDaily, playerId, save as saveDaily } from "./streak.js";
+import { installButton } from "./install.js";
 
 const $ = (s) => document.querySelector(s);
 const read = (area, key) => { try { return JSON.parse(area.getItem("puzzlaria:" + key)); } catch { return null; } };
@@ -26,6 +30,7 @@ const dot = (color) => { const i = el("i"); i.style.background = color; return i
 const roomCode = location.pathname.match(/^\/sala\/([A-Za-z0-9]{5})/)?.[1].toUpperCase();
 let custom = [];
 const nameOf = (id) => sceneById(id)?.name || custom.find((i) => i.id === id)?.title || "Rompecabezas";
+const tagOf = (id) => sceneById(id)?.tag || "Fantasía";
 const artOf = (id) => (id.startsWith("u-") ? `/img/${id}` : `/thumbs/${id}.jpg`);
 const customReady = fetch("/api/images").then((r) => r.json()).then((d) => (custom = d.images || [])).catch(() => {});
 
@@ -133,6 +138,9 @@ function showMenu(open) {
 $("#menuBtn").onclick = () => showMenu(menu.hidden);
 $("#sound").setAttribute("aria-checked", soundOn());
 $("#sound").onclick = () => { $("#sound").setAttribute("aria-checked", toggleSound()); sfx.pop(); };
+$("#music").setAttribute("aria-checked", musicOn());
+$("#music").onclick = () => $("#music").setAttribute("aria-checked", toggleMusic());
+installButton($("#install"), (text) => { showMenu(false); toast(text, 8000); });
 $("#full").hidden = !document.documentElement.requestFullscreen;
 $("#full").onclick = () => {
   showMenu(false);
@@ -225,7 +233,7 @@ const unpack = (n, rows) => newPieces(n).map((p, i) => {
   return Object.assign(p, { x, y, rot, g, tray: !!tray, fixed: !!fixed });
 });
 
-async function build(cfg, seed, saved, { remote = false, pieces: given = null } = {}) {
+async function build(cfg, seed, saved, { remote = false, pieces: given = null, same = false } = {}) {
   const source = await sourceFor(cfg.img);
   const useTray = !remote && wantsTray(cfg.n);
   let pieces = given || (saved ? unpack(cfg.n, saved) : null);
@@ -245,15 +253,37 @@ async function build(cfg, seed, saved, { remote = false, pieces: given = null } 
     board.done = false;
     board.resize();
     const tray = pieces.map((p) => p.tray);
-    scatter(pieces, cfg.n, cfg.spin, board.playAspect(), rng(seed + Math.floor(Math.random() * 1e6)));
+    scatter(pieces, cfg.n, cfg.spin, board.playAspect(), rng(same ? seed : seed + Math.floor(Math.random() * 1e6)));
     pieces.forEach((p, i) => (p.tray = tray[i]));
+    // El reparto depende de la pantalla; en el del día, los giros son iguales para todos.
+    if (same && cfg.spin) {
+      const turns = rng(seed + 1);
+      for (const p of pieces) p.rot = Math.floor(turns() * 4);
+    }
   }
+  playMusic(tagOf(cfg.img));
   board.setup({ source, n: cfg.n, seed, pieces, spin: !!cfg.spin, useTray: pieces.some((p) => p.tray) || useTray, remote });
 }
 
 /* ---------- final ---------- */
-function showResult({ title, sub, rows = [], rank = false, actions = true }) {
+let result = null; // lo que se comparte
+$("#r-card").onclick = async () => {
+  const button = $("#r-card");
+  button.disabled = true;
+  try {
+    const done = await sharePostcard(result, (g) => (board.source.draw ? board.source.draw(g, 2.4) : g.drawImage(board.image, 0, 0)));
+    if (done === "saved") toast("Postal guardada en tus descargas");
+  } catch {
+    toast("No se pudo crear la postal");
+  }
+  button.disabled = false;
+};
+function showResult({ title, sub, rows = [], rank = false, actions = true, share = null }) {
   const panel = $("#result");
+  result = share && { img: game.img, name: nameOf(game.img), n: game.n, spin: game.spin, who: local("name") || "", ...share };
+  $("#r-share").hidden = !result;
+  if (result) $("#r-wa").href = whatsapp(result);
+  playMusic(tagOf(game.img), true);
   $("#r-title").textContent = title;
   $("#r-sub").textContent = sub;
   $("#r-rank").hidden = !rank;
@@ -281,32 +311,64 @@ $("#r-show").onclick = () => {
 };
 
 /* =================== individual =================== */
-const saveKey = () => `game:${game.img}:${game.n}:${game.spin}`;
+const saveKey = () => (game.day ? `day:${game.day}` : `game:${game.img}:${game.n}:${game.spin}`);
 function saveLocal() {
   if (!game || !board.pieces || board.done) return;
   if (mode === "solo" && game.started) local(saveKey(), { p: packPieces(), t: game.time, seed: game.seed, token: game.token, assisted: game.assisted, hintAt: game.hintAt, tidyAt: game.tidyAt });
   if (mode === "carrera") write(sessionStorage, `room:${roomCode}:${game.round}`, packPieces());
 }
 
+/** Reto recibido por enlace: el tiempo que hay que superar. */
+function rivalFrom(q) {
+  const ms = Number(q.get("reto"));
+  if (!(ms >= 1000 && ms < 86400000)) return null;
+  return { ms, name: (q.get("de") || "").replace(/[<>\s]+/g, " ").trim().slice(0, 18) || "Tu amigo" };
+}
+
 async function solo() {
   const q = new URLSearchParams(location.search);
+  if (q.has("dia")) return playDaily(q);
   const img = q.get("img"), n = Number(q.get("n")) || 24, spin = q.get("spin") === "0" ? 0 : 1;
   await customReady;
   if (!SIZES[n] || !(sceneById(img) || custom.some((i) => i.id === img))) return location.replace("/#galeria");
-  game = { img, n, spin, time: 0, started: false, assisted: false, token: null, seed: 1 + Math.floor(Math.random() * 1e9) };
+  game = { img, n, spin, time: 0, started: false, assisted: false, token: null, seed: 1 + Math.floor(Math.random() * 1e9), rival: rivalFrom(q) };
+  await openSolo({ img, n, spin }, `Individual · ${n} piezas`);
+}
+
+async function playDaily(q) {
+  const today = await (await fetch("/api/daily")).json();
+  game = { ...today, time: 0, started: false, assisted: false, token: null, rival: q.get("dia") === today.day ? rivalFrom(q) : null };
+  const { done } = dailyState(today.day);
+  if (!done) return openSolo({ daily: true, pid: playerId() }, `Del día · ${today.n} piezas`);
+  // Ya lo armó hoy: se muestra terminado, con la tabla al día.
+  const pieces = newPieces(game.n), { pw, ph } = geometry(game.n);
+  for (const p of pieces) Object.assign(p, { x: (p.c + 0.5) * pw, y: (p.r + 0.5) * ph, g: 0, fixed: true });
+  await build(game, game.seed, null, { pieces });
+  game.finalMs = done.ms;
+  game.token = done.token;
+  game.assisted = done.assisted;
+  header(`Del día · ${game.n} piezas`);
+  board.finish();
+  controls();
+  status();
+  dailyResult(done, today.top);
+}
+
+async function openSolo(start, sub) {
   let saved = local(saveKey());
-  if (saved?.p?.length === n) Object.assign(game, { time: saved.t, seed: saved.seed, token: saved.token, assisted: saved.assisted, hintAt: saved.hintAt, tidyAt: saved.tidyAt, started: true });
+  if (saved?.p?.length === game.n) Object.assign(game, { time: saved.t, seed: saved.seed, token: saved.token, assisted: saved.assisted, hintAt: saved.hintAt, tidyAt: saved.tidyAt, started: true });
   else saved = null;
-  await build(game, game.seed, saved?.p);
-  header(`Individual · ${n} piezas`);
+  await build(game, game.seed, saved?.p, { same: !!game.day });
+  header(game.rival ? `Reto de ${game.rival.name} · ${clock(game.rival.ms)}` : sub);
   controls();
   status();
   if (!game.token) {
-    fetch("/api/start", { method: "POST", body: JSON.stringify({ img, n, spin }) })
+    fetch("/api/start", { method: "POST", body: JSON.stringify(start) })
       .then((r) => r.json()).then((d) => (game.token = d.token)).catch(() => {});
   }
   stayAwake();
   if (!saved && !guideSeen()) openGuide(); // el reloj parte con la primera jugada
+  else if (!saved && game.rival) toast(`${game.rival.name} lo armó en ${clock(game.rival.ms, true)}. ¡Tu turno!`, 4500);
 }
 
 function soloChange() {
@@ -323,12 +385,32 @@ function soloWin() {
   game.finalMs = ms;
   collect(game.img, { n: game.n, ms: game.assisted ? 0 : ms, solo: true });
   stayAwake();
-  showResult({
-    title: "¡Completo!",
-    sub: `${nameOf(game.img)} · ${game.n} piezas · ${clock(ms, true)}${game.assisted ? " · con pistas, fuera del ranking" : ""}`,
-    rank: !game.assisted && !!game.token,
-  });
   $("#r-name").value = local("name") || "";
+  if (game.day) {
+    const state = finishDaily(game.day, { ms, assisted: game.assisted, token: game.token });
+    return dailyResult(state);
+  }
+  const duel = game.rival && (ms < game.rival.ms ? `Le ganaste a ${game.rival.name} por ${clock(game.rival.ms - ms, true)}` : `${game.rival.name} sigue arriba por ${clock(ms - game.rival.ms, true)}`);
+  showResult({
+    title: game.rival ? (ms < game.rival.ms ? "¡Reto superado!" : "¡Completo!") : "¡Completo!",
+    sub: [`${nameOf(game.img)} · ${game.n} piezas · ${clock(ms, true)}`, duel, game.assisted && "con pistas, fuera del ranking"].filter(Boolean).join(" · "),
+    rank: !game.assisted && !!game.token,
+    share: { ms },
+  });
+}
+
+/** Final del rompecabezas del día: racha, puesto y tabla. */
+function dailyResult(state, top = []) {
+  const ranked = state.rank > 0;
+  $("#r-name").value = local("name") || "";
+  $("#r-again").hidden = true;
+  showResult({
+    title: ranked ? `Puesto ${state.rank} de hoy` : "¡El de hoy, listo!",
+    sub: [`${clock(state.ms, true)}`, `🔥 ${state.streak} ${state.streak === 1 ? "día" : "días seguidos"}`, state.assisted ? "con pistas, fuera del ranking" : "mañana hay otro"].join(" · "),
+    rows: top.slice(0, 5).map((r) => ({ name: r.name, value: clock(r.ms, true) })),
+    rank: !ranked && !state.assisted && !!state.token,
+    share: { ms: state.ms, day: game.day },
+  });
 }
 
 $("#r-rank").onsubmit = async (e) => {
@@ -339,11 +421,17 @@ $("#r-rank").onsubmit = async (e) => {
   const button = e.target.querySelector("button");
   button.disabled = true;
   try {
-    const res = await fetch("/api/scores", { method: "POST", body: JSON.stringify({ token: game.token, name, ms: game.finalMs }) });
+    const res = await fetch(game.day ? "/api/daily" : "/api/scores", { method: "POST", body: JSON.stringify({ token: game.token, name, ms: game.finalMs }) });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error);
-    const { top } = await (await fetch("/api/scores?" + new URLSearchParams({ img: game.img, n: game.n, spin: game.spin }))).json();
-    showResult({ title: `Puesto ${out.rank}`, sub: `${nameOf(game.img)} · ${game.n} piezas`, rows: top.slice(0, 5).map((r) => ({ name: r.name, value: clock(r.ms, true) })) });
+    if (game.day) {
+      const state = { ...dailyState(game.day).done, rank: out.rank, ms: out.ms };
+      saveDaily(state);
+      dailyResult(state, out.top);
+    } else {
+      const { top } = await (await fetch("/api/scores?" + new URLSearchParams({ img: game.img, n: game.n, spin: game.spin }))).json();
+      showResult({ title: `Puesto ${out.rank}`, sub: `${nameOf(game.img)} · ${game.n} piezas`, rows: top.slice(0, 5).map((r) => ({ name: r.name, value: clock(r.ms, true) })), share: { ms: game.finalMs } });
+    }
   } catch (error) {
     toast(error.message || "No se pudo guardar");
   }
@@ -437,6 +525,7 @@ function turnedAway(title, text) {
   gallery.close();
   stayAwake();
   live.stop();
+  playMusic(null);
   document.body.classList.add("away");
   $("#lobby").hidden = $("#l-join").hidden = false;
   $("#l-room").hidden = $("#l-pick").hidden = $("#l-live").hidden = true;
@@ -663,6 +752,7 @@ function drawRoom() {
   $("#l-join").hidden = true;
   $("#l-room").hidden = false;
   if (lobby) {
+    playMusic(null);
     board.pieces = null;
     board.done = false;
     board.round = null;
@@ -736,7 +826,8 @@ function roomResult() {
       collect(room.cfg.img, { n: room.cfg.n, ms });
     }
   }
-  showResult({ title, sub: over && !host ? sub + " · el anfitrión puede lanzar otra" : sub, rows, actions: over });
+  const mine = room.cfg.mode === "coop" ? room.teamMs : player(room.you)?.ms;
+  showResult({ share: over && mine ? { ms: mine, team: room.cfg.mode === "coop" } : null, title, sub: over && !host ? sub + " · el anfitrión puede lanzar otra" : sub, rows, actions: over });
 }
 
 $("#r-again").onclick = () => {

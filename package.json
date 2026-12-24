@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro build && wrangler dev",
     "build": "astro build",
-    "test": "node --test test/rules.test.js",
+    "test": "node --test test/rules.test.js test/daily.test.js",
     "deploy": "astro build && wrangler deploy"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 import { api } from "./api.js";
-import { fail, sameOrigin, imageTitle } from "./util.js";
+import { fail, sameOrigin, imageTitle, cleanName } from "./util.js";
+import { dailyFor, dayOf } from "../shared/daily.js";
 export { Sala } from "./room.js";
 
 export default {
@@ -42,10 +43,21 @@ async function page(request, env, url) {
       const mode = room.mode === "coop" ? "en equipo" : "en carrera";
       og = { title: `Puzzlaria · Arma «${room.title}» ${mode}`, description: `Te invitaron a armar ${room.n} piezas ${mode}. Sala ${code}.`, image: imagePath(room.img) };
     }
-  } else if (url.searchParams.has("img")) {
-    const id = url.searchParams.get("img");
+  } else if (url.searchParams.has("img") || url.searchParams.has("dia")) {
+    const q = url.searchParams, day = q.has("dia"), today = dailyFor(dayOf());
+    const id = day ? today.img : q.get("img"), n = day ? today.n : Number(q.get("n"));
     const title = await imageTitle(env, id);
-    if (title) og = { title: `Puzzlaria · ${title}`, image: imagePath(id) };
+    if (title) {
+      og = { title: day ? `Rompecabezas del día · ${title}` : `Puzzlaria · ${title}`, image: imagePath(id) };
+      if (day) og.description = `${n} piezas, el mismo para todos. ¿En cuánto tiempo lo armas?`;
+      const ms = Number(q.get("reto"));
+      // Un reto del día anterior ya no aplica: la imagen cambió.
+      if (ms >= 1000 && ms < 86400000 && (!day || q.get("dia") === today.day)) {
+        const who = q.get("de") ? cleanName(q.get("de")) : "Alguien", time = `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+        og.title = `${who} armó «${title}» en ${time}. ¿Le ganas?`;
+        og.description = `${day ? "Rompecabezas del día" : "Puzzlaria"} · ${n} piezas. Acepta el reto y mira la imagen cobrar vida.`;
+      }
+    }
   }
 
   const response = await env.ASSETS.fetch(asset);

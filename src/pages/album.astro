@@ -1,0 +1,53 @@
+---
+import Base from "../layouts/Base.astro";
+import "../styles/panels.css";
+---
+<Base title="Puzzlaria · Mi álbum" description="Todas las ilustraciones que has completado, listas para verlas cobrar vida otra vez.">
+  <main class="alb">
+    <header><a class="brand" href="/">Puzzl<i>aria</i></a><a class="btn" href="/#galeria">Jugar</a></header>
+    <section class="head">
+      <h1>Mi álbum</h1>
+      <p id="count"></p>
+      <u><i id="bar"></i></u>
+      <p class="note">Se guarda en este navegador.</p>
+    </section>
+    <div id="pages"></div>
+  </main>
+
+  <section id="viewer" class="overlay" role="dialog" aria-modal="true" aria-labelledby="v-name" hidden>
+    <div class="view">
+      <canvas id="v-live" width="1600" height="1000"></canvas>
+      <button class="ico" id="v-close" aria-label="Cerrar">✕</button>
+      <button class="pk-step" id="v-prev" aria-label="Anterior">‹</button>
+      <button class="pk-step" id="v-next" aria-label="Siguiente">›</button>
+    </div>
+    <div class="view-copy">
+      <h2 id="v-name"></h2>
+      <p id="v-info"></p>
+      <div class="row"><a class="btn gold" id="v-play">Armar otra vez</a><button class="btn" id="v-card">📸 Postal</button></div>
+    </div>
+  </section>
+  <script>import "../scripts/album-page.js";</script>
+</Base>
+
+<style is:global>
+  .alb { max-width: 1180px; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) 18px calc(70px + env(safe-area-inset-bottom)); }
+  .alb > header { display: flex; align-items: center; justify-content: space-between; }
+  .head { max-width: 520px; margin: 34px auto 10px; text-align: center; } .head h1 { font-size: clamp(38px, 7vw, 62px); } #count { margin: 8px 0 12px; color: var(--soft); }
+  .alb u { display: block; height: 9px; border-radius: 6px; background: rgba(246, 241, 231, 0.12); overflow: hidden; } .alb u i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--mint), var(--gold), var(--rose)); transition: width 1.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .note { margin-top: 10px; color: var(--soft); font-size: 12.5px; }
+  .leaf { margin-top: 38px; } .leaf h2 { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; font-size: 27px; } .leaf h2 small { font: 700 13px var(--body); color: var(--soft); } .leaf h2 small.full { color: var(--gold); }
+  .stamps { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .stamp { position: relative; display: block; overflow: hidden; padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--deep); color: var(--ink); text-align: left; text-decoration: none; font: inherit; cursor: pointer; transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s; }
+  .stamp:hover, .stamp:focus-visible { transform: translateY(-5px) rotate(-0.6deg); border-color: rgba(242, 184, 75, 0.7); box-shadow: 0 20px 40px -18px rgba(242, 184, 75, 0.5); }
+  .stamp img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+  .stamp span { display: block; padding: 9px 13px 11px; font: 650 15.5px/1.2 var(--display); } .stamp small { display: block; margin-top: 2px; font: 700 11.5px var(--body); color: var(--gold); }
+  .stamp.lock img { filter: grayscale(1) brightness(0.35) blur(5px); transform: scale(1.1); } .stamp.lock { border-style: dashed; } .stamp.lock span { color: var(--soft); } .stamp.lock small { color: var(--soft); }
+  .stamp.lock::before { content: "?"; position: absolute; z-index: 1; top: 0; left: 0; right: 0; aspect-ratio: 16 / 10; display: grid; place-items: center; font: 700 42px var(--display); color: rgba(246, 241, 231, 0.5); }
+  @media (max-width: 520px) { .stamps { grid-template-columns: 1fr 1fr; gap: 10px; } .stamp span { font-size: 14px; } }
+  #viewer { z-index: 14; flex-direction: column; justify-content: center; gap: 18px; background: rgba(9, 7, 22, 0.92); }
+  .view { position: relative; width: min(1000px, 100%, calc((100dvh - 230px) * 1.6)); margin: 0 auto; aspect-ratio: 16 / 10; border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 4px var(--gold), 0 30px 80px -20px rgba(242, 184, 75, 0.6); animation: pop 0.4s; }
+  .view canvas { width: 100%; height: 100%; display: block; } #v-close { position: absolute; top: 12px; right: 12px; background: rgba(10, 8, 26, 0.7); }
+  .view .pk-step { left: auto; right: auto; } #v-prev { left: 10px; } #v-next { right: 10px; }
+  .view-copy { text-align: center; } .view-copy h2 { font-size: 32px; } .view-copy p { color: var(--soft); margin: 6px 0 14px; } .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+</style>

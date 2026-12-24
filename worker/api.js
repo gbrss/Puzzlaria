@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { database, sign, sameText } from "./db.js";
-import { images, scores, attempts } from "./schema.js";
+import { images, scores, daily, attempts } from "./schema.js";
+import { dailyFor, dayOf, untilTomorrow } from "../shared/daily.js";
 import { json, fail, body, cleanName, gameConfig, sameOrigin } from "./util.js";
 
 const CODE = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -46,9 +47,36 @@ export async function api(request, env) {
     return json({ top });
   }
 
+  /* ---------- rompecabezas del día ---------- */
+  if (path === "/daily" && method === "GET") {
+    const db = await database(env), today = dailyFor(dayOf());
+    const total = await db.select({ count: sql`count(*)` }).from(daily).where(eq(daily.day, today.day)).get();
+    return json({ ...today, nextIn: untilTomorrow(), top: await dailyTop(db, today.day), total: Number(total.count) });
+  }
+  if (path === "/daily" && method === "POST") {
+    const data = await body(request);
+    const parts = String(data.token || "").split("|");
+    const mac = parts.pop();
+    if (parts.length !== 4 || !sameText(mac || "", await sign(env, "day|" + parts.join("|")))) return fail("Partida no reconocida");
+    const [id, day, pid, started] = parts, ms = Math.round(Number(data.ms));
+    if (!(ms >= dailyFor(day).n * 400 && ms <= Date.now() - Number(started) + 3000 && ms < DAY)) return fail("Tiempo no válido");
+    const db = await database(env);
+    // Vale el primer tiempo de cada jugador; repetirlo no mejora el puesto.
+    await db.insert(daily).values({ id, day, pid, name: cleanName(data.name), ms, created: Date.now() }).onConflictDoNothing();
+    const mine = await db.select().from(daily).where(and(eq(daily.day, day), eq(daily.pid, pid))).get();
+    const better = await db.select({ count: sql`count(*)` }).from(daily).where(and(eq(daily.day, day), lt(daily.ms, mine.ms))).get();
+    return json({ rank: Number(better.count) + 1, ms: mine.ms, top: await dailyTop(db, day) });
+  }
+
   // El inicio queda firmado por el servidor: un tiempo no puede ser mayor al realmente transcurrido.
   if (path === "/start" && method === "POST") {
-    const cfg = await gameConfig(env, await body(request));
+    const data = await body(request);
+    if (data.daily) {
+      if (!/^[\w-]{16,64}$/.test(String(data.pid))) return fail("Partida inválida");
+      const payload = [crypto.randomUUID(), dayOf(), data.pid, Date.now()].join("|");
+      return json({ token: `${payload}|${await sign(env, "day|" + payload)}` });
+    }
+    const cfg = await gameConfig(env, data);
     if (!cfg) return fail("Partida inválida");
     const payload = [crypto.randomUUID(), cfg.img, cfg.n, cfg.spin, Date.now()].join("|");
     return json({ token: `${payload}|${await sign(env, "game|" + payload)}` });
@@ -72,6 +100,8 @@ export async function api(request, env) {
   if (path.startsWith("/admin/")) return admin(request, env, path.slice(6));
   return fail("No encontrado", 404);
 }
+
+const dailyTop = (db, day) => db.select({ name: daily.name, ms: daily.ms }).from(daily).where(eq(daily.day, day)).orderBy(asc(daily.ms)).limit(10);
 
 /* ---------- panel ---------- */
 const cookie = (value, maxAge) => `pz_admin=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
@@ -143,11 +173,17 @@ async function admin(request, env, path) {
     return json({ ok: true });
   }
   if (path === "/scores" && method === "GET") {
-    return json({ scores: await db.select().from(scores).orderBy(desc(scores.created)).limit(100) });
+    const [normal, days] = await Promise.all([
+      db.select().from(scores).orderBy(desc(scores.created)).limit(100),
+      db.select().from(daily).orderBy(desc(daily.created)).limit(100),
+    ]);
+    const list = [...normal, ...days.map(({ id, day, name, ms, created }) => ({ id, name, ms, created, day, img: dailyFor(day).img, n: dailyFor(day).n }))];
+    return json({ scores: list.sort((a, b) => b.created - a.created).slice(0, 150) });
   }
   const score = path.match(/^\/scores\/([0-9a-f-]{36})$/);
   if (score && method === "DELETE") {
     await db.delete(scores).where(eq(scores.id, score[1]));
+    await db.delete(daily).where(eq(daily.id, score[1]));
     return json({ ok: true });
   }
   return fail("No encontrado", 404);

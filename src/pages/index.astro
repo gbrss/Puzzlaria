@@ -1,12 +1,15 @@
 ---
 import Base from "../layouts/Base.astro";
+import "../styles/panels.css";
 ---
 <Base>
   <header class="nav">
     <a class="brand" href="/">Puzzl<i>aria</i></a>
     <nav>
       <a href="#galeria">Galería</a>
+      <a href="/album/">Mi álbum</a>
       <a href="#ranking">Ranking</a>
+      <a href="#" data-guide>Cómo se juega</a>
       <form id="join" autocomplete="off"><input id="code" maxlength="5" placeholder="Código" aria-label="Código de sala" /><button class="btn">Unirme</button></form>
     </nav>
   </header>
@@ -22,9 +25,25 @@ import Base from "../layouts/Base.astro";
         <div class="cta">
           <button class="btn gold" data-open="solo">Jugar ahora</button>
           <button class="btn" data-open="carrera">Jugar con amigos</button>
+          <button class="btn" id="install" hidden>📲 Instalar app</button>
         </div>
       </div>
       <p class="caption" id="caption"></p>
+    </section>
+
+    <section class="block reveal" id="hoy">
+      <div class="today glass">
+        <a class="today-art" href="/jugar/?dia=1" aria-label="Jugar el rompecabezas del día"><img id="d-still" alt="" /><canvas id="d-live" width="960" height="600"></canvas><span id="d-flag"></span></a>
+        <div class="today-copy">
+          <p class="eyebrow" id="d-date">Rompecabezas del día</p>
+          <h2 id="d-name">Uno nuevo cada día</h2>
+          <p class="d-info" id="d-info">El mismo para todos, con su propia tabla.</p>
+          <div class="cta"><a class="btn gold" id="d-play" href="/jugar/?dia=1">Jugar el de hoy</a><a class="btn whats" id="d-share" target="_blank" rel="noopener" hidden>Retar a un amigo</a></div>
+          <ol id="d-top"></ol>
+          <p class="d-next">El próximo llega en <b id="d-next">--:--:--</b></p>
+        </div>
+      </div>
+      <a class="album-bar glass" href="/album/"><span>📖</span><div><b>Mi álbum</b><small id="a-count">Completa imágenes para llenarlo</small><u><i id="a-bar"></i></u></div><em>Ver ›</em></a>
     </section>
 
     <section class="block reveal" id="modos">
@@ -34,6 +53,7 @@ import Base from "../layouts/Base.astro";
         <button class="mode" data-open="carrera"><canvas data-scene="parque"></canvas><span><b>Carrera</b>La misma imagen para todos. Cada uno en su mesa, gana quien termina primero.</span></button>
         <button class="mode" data-open="coop"><canvas data-scene="arrecife"></canvas><span><b>En equipo</b>Una sola mesa compartida, con los cursores de todos moviéndose en vivo.</span></button>
       </div>
+      <button class="btn more" data-guide>❔ Cómo se juega</button>
     </section>
 
     <section class="block reveal" id="galeria">
@@ -80,6 +100,7 @@ import Base from "../layouts/Base.astro";
     <button class="btn gold wide" id="s-go">Jugar</button>
     <p class="error" id="s-error" hidden></p>
   </dialog>
+  <div id="tell" role="status" hidden></div>
 
   <script>import "../scripts/home.js";</script>
 </Base>
@@ -106,6 +127,20 @@ import Base from "../layouts/Base.astro";
   .cta { display: flex; flex-wrap: wrap; gap: 12px; } .cta .btn { min-height: 54px; padding: 0 30px; font-size: 16px; }
   .caption { position: absolute; z-index: 3; right: clamp(16px, 4vw, 48px); bottom: 24px; font: italic 500 14px var(--display); color: var(--soft); }
   @media (max-width: 640px) { .caption { display: none; } }
+  .today { display: grid; grid-template-columns: 1.25fr 1fr; overflow: hidden; border-radius: 30px; border-color: rgba(242, 184, 75, 0.4); }
+  .today-art { position: relative; display: block; min-height: 320px; overflow: hidden; } .today-art img, .today-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .today-art span { position: absolute; top: 16px; left: 16px; padding: 7px 15px; border-radius: 999px; background: rgba(14, 12, 32, 0.85); border: 1px solid rgba(242, 184, 75, 0.6); font-weight: 800; font-size: 14px; } .today-art span:empty { display: none; }
+  .today-copy { padding: clamp(20px, 3.4vw, 38px); }
+  .block .today h2 { margin: 0 0 8px; text-align: left; font-size: clamp(28px, 3.6vw, 42px); } .today .eyebrow { margin-bottom: 8px; font-size: 12px; }
+  .d-info { color: var(--soft); margin-bottom: 18px; } .today .btn.whats { background: #1f9d57; border-color: transparent; }
+  .today .cta .btn { min-height: 50px; padding: 0 24px; font-size: 15px; }
+  #d-top { list-style: none; margin-top: 16px; } #d-top li { display: flex; gap: 12px; padding: 7px 2px; border-top: 1px solid var(--line); font-size: 14.5px; font-variant-numeric: tabular-nums; } #d-top b { width: 20px; color: var(--gold); } #d-top span { flex: 1; } #d-top .empty { color: var(--soft); }
+  .d-next { margin-top: 12px; color: var(--soft); font-size: 13.5px; } .d-next b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  @media (max-width: 860px) { .today { grid-template-columns: 1fr; } .today-art { min-height: 0; aspect-ratio: 16 / 10; } }
+  .album-bar { display: flex; align-items: center; gap: 16px; margin-top: 16px; padding: 14px 22px; border-radius: 24px; text-decoration: none; transition: transform 0.2s, border-color 0.2s; } .album-bar:hover { transform: translateY(-3px); border-color: rgba(242, 184, 75, 0.6); }
+  .album-bar > span { font-size: 32px; } .album-bar div { flex: 1; display: grid; gap: 2px; } .album-bar b { font: 650 20px var(--display); } .album-bar small { color: var(--soft); font-size: 13.5px; } .album-bar em { color: var(--gold); font-style: normal; font-weight: 800; white-space: nowrap; }
+  .album-bar u { height: 6px; margin-top: 5px; border-radius: 4px; background: rgba(246, 241, 231, 0.12); overflow: hidden; } .album-bar u i { display: block; height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, var(--mint), var(--gold), var(--rose)); transition: width 1s; }
+  #tell { position: fixed; z-index: 30; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 12px 20px; border-radius: 20px; background: var(--ink); color: #17142f; font-weight: 800; font-size: 14.5px; text-align: center; animation: pop 0.3s; }
   .block { max-width: 1180px; margin: 0 auto; padding: 80px 18px 0; }
   .block h2 { font-size: clamp(28px, 4vw, 44px); text-align: center; margin-bottom: 30px; }
   .reveal { opacity: 0; transform: translateY(40px); transition: opacity 0.8s, transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); } .reveal.in { opacity: 1; transform: none; }

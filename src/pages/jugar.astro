@@ -15,8 +15,10 @@ import "../styles/panels.css";
   </header>
   <div id="menu" class="glass" role="group" aria-label="Opciones" hidden data-keep>
     <button type="button" id="sound" role="switch"><i>🔊</i>Efectos</button>
+    <button type="button" id="music" role="switch"><i>🎵</i>Música</button>
     <button type="button" id="help"><i>❔</i>Cómo se juega</button>
     <button type="button" id="full"><i>⛶</i>Pantalla completa</button>
+    <button type="button" id="install" hidden><i>📲</i>Instalar app</button>
   </div>
   <div class="progress"><i id="bar"></i></div>
 
@@ -135,6 +137,10 @@ import "../styles/panels.css";
       <button class="btn">Al ranking</button>
     </form>
     <ol id="r-list"></ol>
+    <div class="row" id="r-share" hidden>
+      <a class="btn whats" id="r-wa" target="_blank" rel="noopener">Retar por WhatsApp</a>
+      <button type="button" class="btn" id="r-card">📸 Postal</button>
+    </div>
     <div class="row" id="r-actions">
       <button class="btn gold" id="r-again">Jugar otra vez</button>
       <button type="button" class="btn" id="r-other" data-keep>🖼 Otra imagen</button>

@@ -18,6 +18,16 @@ export const scores = sqliteTable("scores", {
   created: integer("created").notNull(),
 }, (t) => [index("scores_board").on(t.img, t.n, t.spin, t.ms)]);
 
+/** Tiempos del rompecabezas del día: uno por jugador y por fecha. */
+export const daily = sqliteTable("daily", {
+  id: text("id").primaryKey(),
+  day: text("day").notNull(),
+  pid: text("pid").notNull(),
+  name: text("name").notNull(),
+  ms: integer("ms").notNull(),
+  created: integer("created").notNull(),
+}, (t) => [index("daily_board").on(t.day, t.ms)]);
+
 export const meta = sqliteTable("meta", { k: text("k").primaryKey(), v: text("v").notNull() });
 
 export const attempts = sqliteTable("attempts", { ip: text("ip").notNull(), at: integer("at").notNull() });

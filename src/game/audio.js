@@ -9,11 +9,21 @@ export function toggleSound() {
   return on;
 }
 
+/** Un solo contexto de audio para efectos y música. */
+export function audioContext() {
+  try {
+    ctx ||= new AudioContext();
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    return ctx;
+  } catch {
+    return null;
+  }
+}
+
 function tone(freq, duration = 0.09, volume = 0.1, delay = 0, type = "triangle") {
   if (!on) return;
   try {
-    ctx ||= new AudioContext();
-    if (ctx.state === "suspended") ctx.resume();
+    if (!audioContext()) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const at = ctx.currentTime + delay;

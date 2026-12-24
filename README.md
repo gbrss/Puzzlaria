@@ -55,6 +55,14 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 - **La pantalla no se apaga** mientras hay una partida en curso.
 - **Ayudas:** ver la imagen, pista, centrar la mesa. Un tiempo con pistas no entra al ranking.
 
+### 📅 Para volver cada día
+
+- **Rompecabezas del día:** la misma imagen, piezas y giros para todos, con racha 🔥 y tabla propia. Cambia a medianoche de Chile, va de fácil el lunes a difícil el domingo, y vale el primer tiempo de cada jugador.
+- **Mi álbum** (`/album`): las imágenes que completas quedan guardadas en el navegador para verlas animadas otra vez.
+- **Retos:** comparte tu tiempo por WhatsApp con vista previa propia, o una **postal** con la imagen terminada.
+- **Se instala como app** en Android, iPhone y computador, y el modo individual funciona sin conexión.
+- **Música ambiental** compuesta en el momento, distinta para cada categoría. Se apaga en el menú ☰.
+
 ### 💬 En cada sala
 
 - **Chat grupal** en la sala de espera y durante la partida, con aviso de mensajes nuevos.
@@ -109,7 +117,7 @@ src/
 ├── game/         motor del tablero, ilustraciones y sonido
 └── styles/       estilos comunes
 worker/           rutas, API, sala en vivo y base de datos
-shared/           reglas y catálogo (navegador + servidor)
+shared/           reglas, catálogo y rompecabezas del día (navegador + servidor)
 scripts/          genera las imágenes de vista previa
 test/             pruebas de reglas y de punta a punta
 ```
@@ -129,6 +137,7 @@ npm run dev                                        # http://localhost:8787
 | `npm run dev` | Compila y levanta el sitio completo en local |
 | `npm run build` | Compila el sitio en `dist/` |
 | `npm test` | Pruebas de las reglas del juego |
+| `python3 test/salas.py`, `social.py`, `buzz.py`, `extras.py` | Pruebas en el navegador de salas, chat, zumbido, rompecabezas del día, álbum, retos y app |
 | `python3 test/e2e.py /tmp/capturas` | Juega partidas reales en el navegador (con `npm run dev` abierto y Playwright; usa `ADMIN_PASSWORD=prueba-local`) |
 | `python3 scripts/render.py` | Vuelve a generar las imágenes de vista previa |
 | `npm run deploy` | Compila y publica en Cloudflare |

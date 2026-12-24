@@ -1,23 +1,19 @@
 import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
 import { piecePath } from "../game/board.js";
+import { paint, livePreview, mixed, still, thumbOf, allItems } from "./preview.js";
+import { openGuide } from "./guide.js";
+import { album } from "./album.js";
+import { dailyState } from "./streak.js";
+import { whatsapp, time as minutes } from "./share.js";
+import { installButton } from "./install.js";
 
 const $ = (s) => document.querySelector(s);
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const store = {
   get(k, fallback) { try { return JSON.parse(localStorage.getItem("puzzlaria:" + k)) ?? fallback; } catch { return fallback; } },
   set(k, v) { try { localStorage.setItem("puzzlaria:" + k, JSON.stringify(v)); } catch {} },
 };
 
 let items = [...scenes];
-
-/* ---------- dibujo ---------- */
-function paint(canvas, item, t) {
-  const g = canvas.getContext("2d");
-  const k = Math.max(canvas.width / 1600, canvas.height / 1000);
-  g.setTransform(k, 0, 0, k, (canvas.width - 1600 * k) / 2, (canvas.height - 1000 * k) / 2);
-  if (item.draw) item.draw(g, t);
-  else if (item.img?.complete && item.img.naturalWidth) g.drawImage(item.img, 0, 0, 1600, 1000);
-}
 
 /* ---------- portada ---------- */
 const hero = $("#hero"), floaters = $("#floaters");
@@ -120,7 +116,7 @@ function media(item) {
   const still = new Image();
   still.alt = ""; still.loading = "lazy"; still.decoding = "async";
   still.width = 640; still.height = 400;
-  still.src = item.draw ? `/thumbs/${item.id}.jpg` : `/img/${item.id}-thumb`;
+  still.src = thumbOf(item.id);
   box.append(still);
   return box;
 }
@@ -155,18 +151,6 @@ function card(item) {
     animateOn(el);
   }
   return el;
-}
-
-/** En «Todas» se alternan las categorías para que la primera tanda muestre de todo. */
-function mixed(list) {
-  const groups = new Map();
-  for (const item of list) {
-    if (!groups.has(item.tag)) groups.set(item.tag, []);
-    groups.get(item.tag).push(item);
-  }
-  const rows = [...groups.values()], out = [];
-  for (let i = 0; out.length < list.length; i++) for (const row of rows) if (row[i]) out.push(row[i]);
-  return out;
 }
 
 const PAGE = 24;
@@ -218,8 +202,6 @@ function refresh() {
 function open(mode, img) {
   if (mode) choice.mode = mode;
   choice.img = img || choice.img || order[slide].id;
-  const item = itemById(choice.img);
-  if (!item.draw && !item.img) { item.img = new Image(); item.img.src = `/img/${item.id}`; }
   refresh();
   if (!dialog.open) dialog.showModal();
 }
@@ -270,6 +252,50 @@ async function ranking() {
 }
 for (const id of ["#r-img", "#r-n", "#r-spin"]) $(id).onchange = ranking;
 
+/* ---------- rompecabezas del día y álbum ---------- */
+async function today() {
+  const d = await (await fetch("/api/daily")).json(), scene = sceneById(d.img);
+  const { streak, done } = dailyState(d.day);
+  const date = new Date(d.day + "T12:00:00Z").toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  $("#d-date").textContent = `Del día · ${date}`;
+  $("#d-name").textContent = scene.name;
+  $("#d-still").src = thumbOf(d.img);
+  $("#d-info").textContent = done ? `Lo armaste en ${minutes(done.ms, true)}. Mañana hay otro.` : `${d.n} piezas ${d.spin ? "con" : "sin"} giro, el mismo para todos.${d.total ? ` Hoy ${d.total === 1 ? "lo terminó 1 persona" : `lo terminaron ${d.total} personas`}.` : ""}`;
+  $("#d-play").textContent = done ? "Verlo otra vez" : "Jugar el de hoy";
+  $("#d-flag").textContent = streak ? `🔥 ${streak} ${streak === 1 ? "día" : "días seguidos"}` : "";
+  $("#d-share").hidden = !done;
+  if (done) $("#d-share").href = whatsapp({ day: d.day, name: scene.name, n: d.n, ms: done.ms, who: store.get("name", "") });
+  $("#d-top").replaceChildren(...(d.top.length ? d.top.slice(0, 3).map((row, i) => {
+    const li = document.createElement("li"), b = document.createElement("b"), name = document.createElement("span");
+    b.textContent = i + 1; name.textContent = row.name;
+    li.append(b, name, minutes(row.ms, true));
+    return li;
+  }) : [Object.assign(document.createElement("li"), { className: "empty", textContent: "Nadie lo ha terminado aún. ¿Serás el primero?" })]));
+  // Solo se anima mientras está a la vista.
+  const live = livePreview($("#d-live"));
+  if (!still) new IntersectionObserver(([e]) => live.show(e.isIntersecting && !dialog.open ? scene : null)).observe($("#d-live"));
+  const end = Date.now() + d.nextIn;
+  const tick = () => {
+    const left = Math.max(0, end - Date.now());
+    if (!left) return location.reload();
+    $("#d-next").textContent = [left / 3600000, (left / 60000) % 60, (left / 1000) % 60].map((v) => String(Math.floor(v)).padStart(2, "0")).join(":");
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+today().catch(() => {});
+const mine = scenes.filter((s) => album()[s.id]).length;
+if (mine) $("#a-count").textContent = `${mine} de ${scenes.length} imágenes`;
+$("#a-bar").style.width = `${(mine / scenes.length) * 100}%`;
+
+for (const b of document.querySelectorAll("[data-guide]")) b.onclick = (e) => { e.preventDefault(); openGuide(); };
+installButton($("#install"), (text) => {
+  const t = $("#tell");
+  t.textContent = text;
+  t.hidden = false;
+  setTimeout(() => (t.hidden = true), 8000);
+});
+
 /* ---------- arranque ---------- */
 const reveal = new IntersectionObserver((entries) => entries.forEach((e) => e.isIntersecting && e.target.classList.add("in")), { threshold: 0.08 });
 document.querySelectorAll(".reveal").forEach((el) => reveal.observe(el));
@@ -283,7 +309,7 @@ gallery();
 ranking();
 fetch("/api/images").then((r) => r.json()).then(({ images = [] }) => {
   if (!images.length) return;
-  items = [...images.map((i) => ({ id: i.id, name: i.title, tag: i.tag })), ...scenes];
+  items = allItems(images);
   gallery();
 }).catch(() => {});
 

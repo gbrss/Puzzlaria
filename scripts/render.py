@@ -39,6 +39,16 @@ with sync_playwright() as p:
         (out / f"{sid}.jpg").write_bytes(base64.b64decode(page.evaluate(page_js, [sid, "Arma «%s» conmigo" % name, 1200, 630, 0])))
         (thumbs / f"{sid}.jpg").write_bytes(base64.b64decode(page.evaluate(page_js, [sid, None, 640, 400, 0])))
     (root / "public/og.jpg").write_bytes(base64.b64decode(page.evaluate(page_js, ["globos", "Arma la imagen y mírala cobrar vida", 1200, 630, 0])))
+    # Iconos de la app: el favicon sobre el fondo del sitio (el «mask» deja margen para el recorte de Android)
+    icons = root / "public/icons"
+    icons.mkdir(exist_ok=True)
+    svg = base64.b64encode((root / "public/favicon.svg").read_bytes()).decode()
+    for name, size, inner in (("192", 192, .82), ("512", 512, .82), ("mask", 512, .6), ("apple", 180, .78)):
+        tile = browser.new_page(viewport={"width": size, "height": size})
+        tile.set_content(f"<body style='margin:0;height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 50% 38%,#3a3270,#0e0c20 78%)'><img style='width:{inner * 100}%' src='data:image/svg+xml;base64,{svg}'>")
+        tile.wait_for_timeout(150)
+        tile.screenshot(path=str(icons / f"{name}.png"))
+        tile.close()
     if "--sheet" in sys.argv:
         t = float(sys.argv[sys.argv.index("--sheet") + 1])
         imgs = [page.evaluate(page_js, [sid, None, 640, 400, t]) for sid, _ in ids]

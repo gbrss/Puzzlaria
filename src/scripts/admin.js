@@ -41,7 +41,7 @@ async function load() {
     }) : [el("p", { textContent: "Todavía no has subido imágenes. Las ilustraciones incluidas siempre están disponibles." })]));
     const titles = new Map(images.map((i) => [i.id, i.title]));
     $("#scores").replaceChildren(...(scores.length ? scores.map((s) => el("li", {},
-      el("span", { textContent: `${s.name} · ${(s.ms / 1000).toFixed(1)} s · ${s.n} piezas · ${sceneById(s.img)?.name || titles.get(s.img) || s.img}` }),
+      el("span", { textContent: `${s.name} · ${(s.ms / 1000).toFixed(1)} s · ${s.n} piezas · ${sceneById(s.img)?.name || titles.get(s.img) || s.img}${s.day ? ` · del día ${s.day}` : ""}` }),
       danger("Quitar", () => call(`/scores/${s.id}`, { method: "DELETE" })))) : [el("li", { textContent: "Sin tiempos todavía." })]));
   } catch (error) {
     if (error.status !== 401) return msg(error.message);
