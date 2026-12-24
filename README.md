@@ -79,7 +79,7 @@ flowchart LR
 - El **Worker** sirve el sitio, la API y reescribe las etiquetas Open Graph de cada sala.
 - Cada sala es un **Durable Object** con WebSockets hibernables: admite hasta 8 personas conectadas y se borra tras 24 horas sin actividad.
 - En equipo, **el servidor manda**: navegador y servidor comparten las reglas de encaje (`shared/rules.js`).
-- **D1 y R2 se crean solos** en el primer despliegue y las tablas se crean al primer uso.
+- Usa la base D1 `puzzlaria` y el bucket R2 `puzzlaria-media`; las tablas se crean al primer uso.
 
 ```text
 src/
@@ -119,7 +119,7 @@ npm run dev                                        # http://localhost:8787
 3. En el Worker: **Settings → Variables and Secrets**, agrega el secreto `ADMIN_PASSWORD`.
 4. Opcional: **Settings → Domains & Routes** para usar tu dominio.
 
-> La cuenta necesita tener R2 activado. Sin `ADMIN_PASSWORD` el juego funciona igual, pero el panel queda cerrado.
+> Para otra cuenta, crea tu base D1 y tu bucket R2 y cambia sus datos en `wrangler.jsonc`. Sin `ADMIN_PASSWORD` el juego funciona igual, pero el panel queda cerrado.
 
 ## 🔒 Seguridad
 

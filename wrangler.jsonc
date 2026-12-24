@@ -11,7 +11,6 @@
   },
   "durable_objects": { "bindings": [{ "name": "SALAS", "class_name": "Sala" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sala"] }],
-  // Sin IDs: Wrangler crea la base y el bucket en el primer despliegue.
-  "d1_databases": [{ "binding": "DB", "database_name": "puzzlaria" }],
-  "r2_buckets": [{ "binding": "IMAGES" }]
+  "d1_databases": [{ "binding": "DB", "database_name": "puzzlaria", "database_id": "29916a55-b47e-4340-938d-2c48a2cf03c9" }],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "puzzlaria-media" }]
 }
