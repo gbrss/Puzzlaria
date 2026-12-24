@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "puzzlaria",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/", "/jugar", "/jugar/", "/sala/*", "/api/*", "/ws/*", "/img/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "SALAS", "class_name": "Sala" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sala"] }],
+  // Sin IDs: Wrangler crea la base y el bucket en el primer despliegue.
+  "d1_databases": [{ "binding": "DB", "database_name": "puzzlaria" }],
+  "r2_buckets": [{ "binding": "IMAGES" }]
+}

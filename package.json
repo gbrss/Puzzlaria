@@ -1,0 +1,21 @@
+{
+  "name": "puzzlaria",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro build && wrangler dev",
+    "build": "astro build",
+    "test": "node --test test/rules.test.js",
+    "deploy": "astro build && wrangler deploy"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "drizzle-orm": "^0.45.4"
+  },
+  "devDependencies": {
+    "astro": "^7.5.3",
+    "wrangler": "^4.177.0"
+  }
+}

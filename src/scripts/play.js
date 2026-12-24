@@ -1,0 +1,526 @@
+import { Board } from "../game/board.js";
+import { scenes, sceneById } from "../game/scenes.js";
+import { sfx, soundOn, toggleSound } from "../game/audio.js";
+import { newPieces, scatter, rng, SIZES, moveTo, joinedCount } from "../../shared/rules.js";
+
+const $ = (s) => document.querySelector(s);
+const read = (area, key) => { try { return JSON.parse(area.getItem("puzzlaria:" + key)); } catch { return null; } };
+const write = (area, key, value) => { try { value === null ? area.removeItem("puzzlaria:" + key) : area.setItem("puzzlaria:" + key, JSON.stringify(value)); } catch {} };
+const local = (k, v) => (v === undefined ? read(localStorage, k) : write(localStorage, k, v));
+const clock = (ms, tenths) => {
+  const s = Math.max(0, ms) / 1000;
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}${tenths ? "." + Math.floor((s * 10) % 10) : ""}`;
+};
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const dot = (color) => { const i = el("i"); i.style.background = color; return i; };
+
+const roomCode = location.pathname.match(/^\/sala\/([A-Za-z0-9]{5})/)?.[1].toUpperCase();
+let custom = [];
+const nameOf = (id) => sceneById(id)?.name || custom.find((i) => i.id === id)?.title || "Rompecabezas";
+const artOf = (id) => (id.startsWith("u-") ? `/img/${id}` : `/og/${id}.jpg`);
+const customReady = fetch("/api/images").then((r) => r.json()).then((d) => (custom = d.images || [])).catch(() => {});
+
+async function sourceFor(id) {
+  const scene = sceneById(id);
+  if (scene) return { draw: scene.draw };
+  const res = await fetch(`/img/${id}`);
+  if (!res.ok) throw new Error("La imagen ya no está disponible");
+  return { bitmap: await createImageBitmap(await res.blob()) };
+}
+
+function toast(text, ms = 2600) {
+  const t = $("#toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.hidden = true), ms);
+}
+
+/* ---------- mesa y barra ---------- */
+let mode = "solo";
+let game = null; // datos de la partida en curso
+const board = new Board($("#table"), $("#tray"), {
+  onChange: () => (mode === "solo" ? soloChange() : raceChange()),
+  onComplete: () => (mode === "solo" ? soloWin() : raceWin()),
+  onGrab: (i) => { if (game) game.started = true; if (mode === "coop") send({ t: "grab", i }); },
+  onDragMove: (i, x, y) => { if (mode === "coop") throttledMove(i, x, y); },
+  onDrop: (i, x, y) => { if (mode === "coop") { pendingMove = null; send({ t: "drop", i, x: Math.round(x), y: Math.round(y) }); } },
+  onRotate: (i) => { if (mode === "coop") send({ t: "rotate", i }); },
+});
+
+// En una sala, la lista de jugadores ocupa el costado: las piezas se acomodan al lado.
+if (roomCode) board.side = 186;
+
+function status(joined = board.joined) {
+  if (!game) return;
+  $("#count").textContent = `${joined}/${game.n}`;
+  $("#bar").style.width = `${(joined / game.n) * 100}%`;
+}
+function header(sub) {
+  $("#name").textContent = nameOf(game.img);
+  $("#sub").textContent = sub;
+}
+function controls() {
+  const playing = !board.done;
+  $("#tools").hidden = !playing;
+  $("#turn").hidden = !game.spin;
+  $("#hint").hidden = mode === "carrera"; // en carrera no hay atajos
+  $("#trayBtn").hidden = mode === "coop";
+  $("#trayBtn").setAttribute("aria-pressed", board.useTray);
+}
+
+$("#sound").setAttribute("aria-pressed", soundOn());
+$("#sound").onclick = () => $("#sound").setAttribute("aria-pressed", toggleSound());
+$("#full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+$("#see").onclick = () => {
+  const peek = $("#peek");
+  if (!board.image) return;
+  if (peek.hidden) peek.src = board.image.toDataURL("image/jpeg", 0.88);
+  peek.hidden = !peek.hidden;
+  $("#see").setAttribute("aria-pressed", !peek.hidden);
+};
+$("#peek").onclick = () => $("#see").click();
+$("#fit").onclick = () => board.fit();
+$("#turn").onclick = () => board.selected ? board.turn(board.selected) : toast("Primero toca una pieza");
+$("#trayBtn").onclick = () => {
+  if (board.locked) return;
+  board.setTray(!board.useTray);
+  local("tray", board.useTray);
+  $("#trayBtn").setAttribute("aria-pressed", board.useTray);
+  saveLocal();
+};
+$("#hint").onclick = () => {
+  if (board.locked) return;
+  game.started = true;
+  game.assisted = true;
+  if (mode === "coop") send({ t: "hint" });
+  else board.hint();
+};
+addEventListener("keydown", (e) => { if (e.key === "Escape") $("#peek").hidden = true; });
+
+const wantsTray = (n) => local("tray") ?? (innerWidth < 760 && n >= 24);
+const packPieces = () => board.pieces.map((p) => [Math.round(p.x), Math.round(p.y), p.rot, p.g, p.tray ? 1 : 0]);
+const unpack = (n, rows) => newPieces(n).map((p, i) => {
+  const [x, y, rot, g, tray] = rows[i];
+  return Object.assign(p, { x, y, rot, g, tray: !!tray });
+});
+
+async function build(cfg, seed, saved, { remote = false, pieces: given = null } = {}) {
+  const source = await sourceFor(cfg.img);
+  const useTray = !remote && wantsTray(cfg.n);
+  let pieces = given || (saved ? unpack(cfg.n, saved) : null);
+  const fresh = !pieces;
+  if (fresh) {
+    pieces = newPieces(cfg.n);
+    for (const p of pieces) p.tray = useTray;
+  }
+  $("#result").hidden = $("#r-show").hidden = $("#peek").hidden = true;
+  $("#tray").hidden = !useTray;
+  if (fresh) {
+    // Primero se mide la mesa y después se reparten las piezas según su forma.
+    board.pieces = null;
+    board.geo = { n: cfg.n };
+    board.done = false;
+    board.resize();
+    const tray = pieces.map((p) => p.tray);
+    scatter(pieces, cfg.n, cfg.spin, board.playAspect(), rng(seed + Math.floor(Math.random() * 1e6)));
+    pieces.forEach((p, i) => (p.tray = tray[i]));
+  }
+  board.setup({ source, n: cfg.n, seed, pieces, spin: !!cfg.spin, useTray: pieces.some((p) => p.tray) || useTray, remote });
+}
+
+/* ---------- final ---------- */
+function showResult({ title, sub, rows = [], rank = false, actions = true }) {
+  const panel = $("#result");
+  $("#r-title").textContent = title;
+  $("#r-sub").textContent = sub;
+  $("#r-rank").hidden = !rank;
+  $("#r-list").replaceChildren(...rows.map((r, i) => el("li", {}, el("b", { textContent: r.pos ?? i + 1 }), el("span", { textContent: r.name }), r.value)));
+  $("#r-actions").hidden = !actions;
+  $("#tools").hidden = true;
+  if ($("#r-show").hidden) panel.hidden = false;
+}
+// La imagen terminada se acomoda sobre el panel, aunque este cambie de alto.
+new ResizeObserver(() => {
+  const panel = $("#result");
+  if (!panel.offsetHeight) return;
+  board.donePadding = Math.min(panel.offsetHeight + 20, innerHeight * 0.5);
+  board.fit();
+}).observe($("#result"));
+$("#r-hide").onclick = () => {
+  $("#result").hidden = true;
+  $("#r-show").hidden = false;
+  board.donePadding = 74;
+  board.fit();
+};
+$("#r-show").onclick = () => {
+  $("#result").hidden = false;
+  $("#r-show").hidden = true;
+};
+
+/* =================== individual =================== */
+const saveKey = () => `game:${game.img}:${game.n}:${game.spin}`;
+function saveLocal() {
+  if (!game || !board.pieces || board.done) return;
+  if (mode === "solo" && game.started) local(saveKey(), { p: packPieces(), t: game.time, seed: game.seed, token: game.token, assisted: game.assisted });
+  if (mode === "carrera") write(sessionStorage, `room:${roomCode}:${game.round}`, packPieces());
+}
+
+async function solo() {
+  const q = new URLSearchParams(location.search);
+  const img = q.get("img"), n = Number(q.get("n")) || 24, spin = q.get("spin") === "0" ? 0 : 1;
+  await customReady;
+  if (!SIZES[n] || !(sceneById(img) || custom.some((i) => i.id === img))) return location.replace("/#galeria");
+  game = { img, n, spin, time: 0, started: false, assisted: false, token: null, seed: 1 + Math.floor(Math.random() * 1e9) };
+  let saved = local(saveKey());
+  if (saved?.p?.length === n) Object.assign(game, { time: saved.t, seed: saved.seed, token: saved.token, assisted: saved.assisted, started: true });
+  else saved = null;
+  await build(game, game.seed, saved?.p);
+  header(`Individual · ${n} piezas`);
+  controls();
+  status();
+  if (!game.token) {
+    fetch("/api/start", { method: "POST", body: JSON.stringify({ img, n, spin }) })
+      .then((r) => r.json()).then((d) => (game.token = d.token)).catch(() => {});
+  }
+}
+
+function soloChange() {
+  game.started = true;
+  status();
+  saveLocal();
+}
+
+function soloWin() {
+  const ms = Math.round(game.time);
+  local(saveKey(), null);
+  board.finish();
+  status();
+  game.finalMs = ms;
+  showResult({
+    title: "¡Completo!",
+    sub: `${nameOf(game.img)} · ${game.n} piezas · ${clock(ms, true)}${game.assisted ? " · con pistas, fuera del ranking" : ""}`,
+    rank: !game.assisted && !!game.token,
+  });
+  $("#r-name").value = local("name") || "";
+}
+
+$("#r-rank").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("#r-name").value.trim();
+  if (!name) return;
+  local("name", name);
+  const button = e.target.querySelector("button");
+  button.disabled = true;
+  try {
+    const res = await fetch("/api/scores", { method: "POST", body: JSON.stringify({ token: game.token, name, ms: game.finalMs }) });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error);
+    const { top } = await (await fetch("/api/scores?" + new URLSearchParams({ img: game.img, n: game.n, spin: game.spin }))).json();
+    showResult({ title: `Puesto ${out.rank}`, sub: `${nameOf(game.img)} · ${game.n} piezas`, rows: top.slice(0, 5).map((r) => ({ name: r.name, value: clock(r.ms, true) })) });
+  } catch (error) {
+    toast(error.message || "No se pudo guardar");
+  }
+  button.disabled = false;
+};
+
+/* =================== salas =================== */
+let socket = null, room = null, building = null, queue = [], retry = 0, pendingMove = null, moveTimer = 0, lastCursor = 0;
+let key = read(sessionStorage, "key");
+if (!key) write(sessionStorage, "key", (key = crypto.randomUUID()));
+
+const send = (message) => socket?.readyState === 1 && socket.send(JSON.stringify(message));
+function throttledMove(i, x, y) {
+  pendingMove = { t: "move", i, x: Math.round(x), y: Math.round(y) };
+  if (moveTimer) return;
+  moveTimer = setTimeout(() => {
+    moveTimer = 0;
+    if (pendingMove) send(pendingMove);
+    pendingMove = null;
+  }, 55);
+}
+board.hooks.onCursor = (x, y) => {
+  if (mode !== "coop" || performance.now() - lastCursor < 110) return;
+  lastCursor = performance.now();
+  send({ t: "cursor", x: Math.round(x), y: Math.round(y) });
+};
+
+const player = (id) => room?.players.find((p) => p.id === id);
+const isHost = () => room && room.host === room.you;
+const inviteUrl = () => `${location.origin}/sala/${roomCode}`;
+const modeName = () => (room.cfg.mode === "coop" ? "En equipo" : "Carrera");
+
+async function enterRoom() {
+  $("#lobby").hidden = false;
+  $("#tools").hidden = true;
+  const res = await fetch("/api/rooms/" + roomCode);
+  if (!res.ok) {
+    $("#l-join h2").textContent = "Esa sala no existe";
+    $("#l-what").textContent = "Puede que haya expirado. Crea una nueva desde el inicio.";
+    $("#l-form").replaceWith(el("a", { className: "btn gold wide", href: "/", textContent: "Ir al inicio" }));
+    $("#l-art").src = "/og.jpg";
+    return;
+  }
+  const info = await res.json();
+  mode = info.mode;
+  await customReady;
+  $("#l-art").src = artOf(info.img);
+  $("#l-what").textContent = `${nameOf(info.img)} · ${info.n} piezas · ${info.mode === "coop" ? "en equipo" : "carrera"}`;
+  $("#l-name").value = local("name") || "";
+  const go = () => {
+    $("#l-join").hidden = true;
+    connect();
+  };
+  $("#l-form").onsubmit = (e) => {
+    e.preventDefault();
+    const name = $("#l-name").value.trim();
+    if (!name) return;
+    local("name", name);
+    write(sessionStorage, "in:" + roomCode, true);
+    go();
+  };
+  if (read(sessionStorage, "in:" + roomCode)) go();
+}
+
+function connect() {
+  const q = new URLSearchParams({ key, name: local("name") || "Anónimo" });
+  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${roomCode}?${q}`);
+  socket.onopen = () => (retry = 0);
+  socket.onmessage = (e) => {
+    const message = JSON.parse(e.data);
+    // Mientras se arma la mesa, los mensajes esperan su turno.
+    if (building) return queue.push(message);
+    handle(message);
+  };
+  socket.onclose = (e) => {
+    if (e.code === 4001) return toast("La sala está llena", 8000);
+    toast("Reconectando…");
+    setTimeout(connect, Math.min(8000, 800 * 2 ** retry++));
+  };
+}
+setInterval(() => send({ t: "ping" }), 25000);
+
+function handle(m) {
+  if (m.t === "state") return onState(m);
+  if (!room) return;
+  if (m.t === "players") {
+    Object.assign(room, { players: m.players, host: m.host, status: m.status });
+    drawRoom();
+  } else if (m.t === "locks") setLocks(m.locks);
+  else if (!board.pieces || mode !== "coop") return;
+  else if (m.t === "pieces") {
+    board.apply(m.list, { celebrate: m.joined ?? false });
+    status(m.total);
+  } else if (m.t === "move") {
+    if (board.drag?.p?.g !== board.pieces[m.i].g) {
+      moveTo(board.pieces, m.i, m.x, m.y);
+      board.raise(board.pieces[m.i].g);
+      board.dirty = true;
+    }
+  } else if (m.t === "cursor") {
+    const p = player(m.id);
+    if (p) board.cursors.set(m.id, { x: m.x, y: m.y, color: p.color, name: p.name, at: performance.now() });
+  } else if (m.t === "deny") {
+    board.release();
+    board.apply(m.pieces);
+    setLocks(m.locks);
+  } else if (m.t === "done") {
+    room.status = "done";
+    room.teamMs = m.teamMs;
+    board.release();
+    board.apply(m.pieces);
+    board.finish();
+    roomResult();
+  }
+}
+
+function setLocks(locks) {
+  board.locks.clear();
+  for (const [g, id] of Object.entries(locks)) if (id !== room.you) board.locks.set(+g, player(id)?.color || "#fff");
+  board.dirty = true;
+}
+
+async function onState(m) {
+  room = m;
+  mode = m.cfg.mode;
+  const n = m.cfg.n;
+  game = { ...m.cfg, round: m.round, started: true };
+  room.startAt = performance.now() + m.startIn;
+  header(`${modeName()} · Sala ${roomCode}`);
+  drawRoom();
+  if (m.status === "lobby") return;
+  if (board.round !== m.round || !board.pieces) {
+    building = true;
+    try {
+      const remote = mode === "coop";
+      const pieces = remote && m.pieces ? unpack(n, m.pieces.map(([, x, y, rot, g]) => [x, y, rot, g, 0])) : null;
+      const saved = remote ? null : read(sessionStorage, `room:${roomCode}:${m.round}`);
+      await build(m.cfg, m.seed, saved?.length === n ? saved : null, { remote, pieces });
+      board.round = m.round;
+    } catch (error) {
+      toast(error.message, 6000);
+    }
+    building = null;
+  } else if (mode === "coop" && m.pieces) {
+    board.release();
+    board.apply(m.pieces);
+  }
+  setLocks(m.locks);
+  controls();
+  status(mode === "coop" ? joinedCount(board.pieces) : board.joined);
+  if (mode === "coop" && m.status === "done") {
+    board.finish();
+    roomResult();
+  }
+  drawRoom();
+  queue.splice(0).forEach(handle);
+}
+
+function raceChange() {
+  if (mode !== "carrera") return;
+  status();
+  saveLocal();
+  send({ t: "progress", joined: board.joined });
+}
+function raceWin() {
+  if (mode !== "carrera") return;
+  board.finish();
+  status();
+  const elapsed = performance.now() - room.startAt;
+  send({ t: "finish" });
+  showResult({ title: "¡Terminaste!", sub: `${clock(elapsed, true)} · esperando los tiempos…`, actions: false });
+}
+
+function drawRoom() {
+  const lobby = room.status === "lobby";
+  $("#lobby").hidden = !lobby;
+  $("#l-join").hidden = true;
+  $("#l-room").hidden = false;
+  if (lobby) {
+    board.pieces = null;
+    board.done = false;
+    board.round = null;
+    board.cv.getContext("2d").clearRect(0, 0, board.cv.width, board.cv.height);
+    $("#tray").hidden = $("#tools").hidden = $("#result").hidden = $("#r-show").hidden = $("#players").hidden = true;
+    $("#countdown").hidden = true;
+    $("#l-art").src = artOf(room.cfg.img);
+    $("#l-code").textContent = roomCode;
+    $("#l-info").textContent = `${modeName()} · ${nameOf(room.cfg.img)} · ${room.cfg.n} piezas · ${room.cfg.spin ? "con" : "sin"} giro`;
+    $("#l-whats").href = "https://wa.me/?text=" + encodeURIComponent(`Armemos «${nameOf(room.cfg.img)}» en Puzzlaria: ${inviteUrl()}`);
+    $("#l-players").replaceChildren(...room.players.filter((p) => p.online).map((p) =>
+      el("li", {}, dot(p.color), p.name + (p.id === room.host ? " ★" : "") + (p.id === room.you ? " (tú)" : ""))));
+    $("#l-host").hidden = !isHost();
+    $("#l-wait").hidden = isHost();
+    $("#l-img").value = room.cfg.img;
+    $("#l-n").value = room.cfg.n;
+    $("#l-spin").value = room.cfg.spin;
+    return;
+  }
+  const list = room.players.filter((p) => p.online || p.joined);
+  const panel = $("#players");
+  panel.hidden = board.done;
+  panel.replaceChildren(...list.map((p) => {
+    const row = el("div", { className: "pl" + (p.online ? "" : " off") }, dot(p.color), el("span", { textContent: p.name + (p.id === room.you ? " (tú)" : "") }));
+    row.append(el("em", { textContent: room.cfg.mode === "carrera" ? (p.ms ? clock(p.ms, true) : `${Math.round((p.joined / room.cfg.n) * 100)}%`) : "" }));
+    if (room.cfg.mode === "carrera") {
+      const fill = el("b");
+      fill.style.cssText = `width:${(p.joined / room.cfg.n) * 100}%;background:${p.color}`;
+      row.append(el("u", {}, fill));
+    }
+    return row;
+  }));
+  if (room.cfg.mode === "carrera" && (player(room.you)?.ms || room.status === "done")) roomResult();
+  if (room.cfg.mode === "coop" && board.done) roomResult();
+}
+
+function roomResult() {
+  const host = isHost();
+  let title, sub, rows;
+  if (room.cfg.mode === "coop") {
+    title = "¡Lo lograron!";
+    sub = `${nameOf(room.cfg.img)} · ${room.cfg.n} piezas en ${clock(room.teamMs, true)}`;
+    rows = room.players.filter((p) => p.online).map((p) => ({ pos: "★", name: p.name, value: "" }));
+  } else {
+    const ranked = room.players.filter((p) => p.ms).sort((a, b) => a.ms - b.ms);
+    const rest = room.players.filter((p) => !p.ms && p.online);
+    const mine = ranked.findIndex((p) => p.id === room.you);
+    title = mine === 0 ? "¡Ganaste!" : mine > 0 ? `Llegaste en el puesto ${mine + 1}` : "Carrera terminada";
+    sub = `${nameOf(room.cfg.img)} · ${room.cfg.n} piezas`;
+    rows = [...ranked.map((p) => ({ name: p.name, value: clock(p.ms, true) })), ...rest.map((p) => ({ pos: "…", name: p.name, value: "armando" }))];
+  }
+  $("#players").hidden = true;
+  const over = room.status === "done";
+  showResult({ title, sub: over && !host ? sub + " · el anfitrión puede lanzar otra" : sub, rows, actions: over && host });
+}
+
+$("#r-again").onclick = () => {
+  if (roomCode) return send({ t: "start" });
+  local(saveKey(), null);
+  location.reload();
+};
+$("#r-other").onclick = (e) => {
+  if (!roomCode) return;
+  e.preventDefault();
+  send({ t: "config", ...room.cfg });
+};
+$("#l-start").onclick = () => send({ t: "start" });
+for (const id of ["#l-img", "#l-n", "#l-spin"]) {
+  $(id).onchange = () => send({ t: "config", img: $("#l-img").value, n: +$("#l-n").value, spin: +$("#l-spin").value });
+}
+$("#l-copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(inviteUrl());
+    toast("Enlace copiado");
+  } catch {
+    toast(inviteUrl(), 8000);
+  }
+};
+const fillImages = () => $("#l-img").replaceChildren(...[...custom.map((i) => new Option(i.title, i.id)), ...scenes.map((s) => new Option(s.name, s.id))]);
+
+/* ---------- reloj ---------- */
+let last = performance.now(), shown = -1;
+setInterval(() => {
+  const now = performance.now(), dt = now - last;
+  last = now;
+  for (const [id, c] of board.cursors) if (now - c.at > 4000) { board.cursors.delete(id); board.dirty = true; }
+  if (!game) return;
+  if (!roomCode) {
+    if (game.started && !board.done && !document.hidden && board.pieces) {
+      game.time += Math.min(dt, 1000);
+      if (Math.floor(game.time / 3000) !== shown) { shown = Math.floor(game.time / 3000); saveLocal(); }
+    }
+    $("#time").textContent = clock(board.done ? game.finalMs : game.time);
+    return;
+  }
+  if (!room || room.status === "lobby") return ($("#time").textContent = "0:00");
+  const left = room.startAt - now;
+  const box = $("#countdown"), number = box.firstElementChild;
+  board.frozen = left > 0;
+  if (left > 0 || (left > -900 && !box.hidden)) {
+    box.hidden = false;
+    const text = left > 0 ? String(Math.min(3, Math.ceil(left / 1000))) : "¡Ya!";
+    if (number.textContent !== text) {
+      number.textContent = text;
+      number.classList.remove("tick");
+      void number.offsetWidth;
+      number.classList.add("tick");
+      left > 0 ? sfx.tick() : sfx.go();
+    }
+  } else {
+    box.hidden = true;
+    number.textContent = "";
+  }
+  const mine = player(room.you)?.ms;
+  const total = room.cfg.mode === "coop" ? (room.status === "done" ? room.teamMs : -left) : mine || -left;
+  $("#time").textContent = clock(total);
+}, 100);
+addEventListener("pagehide", saveLocal);
+
+if (roomCode) {
+  customReady.then(fillImages);
+  enterRoom().catch(() => toast("No se pudo conectar con la sala", 6000));
+} else solo().catch((e) => toast(e.message, 6000));

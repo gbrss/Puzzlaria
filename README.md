@@ -1,0 +1,138 @@
+<div align="center">
+
+<img src="public/favicon.svg" width="84" alt="">
+
+# Puzzlaria
+
+### Arma la imagen. Mírala despertar.
+
+Rompecabezas en línea con ilustraciones originales que cobran vida al completarlas.<br>
+Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
+
+![Astro](https://img.shields.io/badge/Astro-7-f2b84b?style=for-the-badge&logo=astro&logoColor=white&labelColor=0e0c20)
+![Workers](https://img.shields.io/badge/Cloudflare-Workers-f2b84b?style=for-the-badge&logo=cloudflare&logoColor=white&labelColor=0e0c20)
+![Durable Objects](https://img.shields.io/badge/Durable_Objects-WebSockets-f2b84b?style=for-the-badge&labelColor=0e0c20)
+![D1 + R2](https://img.shields.io/badge/D1_%2B_R2-Drizzle-f2b84b?style=for-the-badge&logo=drizzle&logoColor=white&labelColor=0e0c20)
+
+[Vista previa](#-vista-previa) · [Modos](#-modos-de-juego) · [Imágenes](#-las-ilustraciones) · [Cómo funciona](#-cómo-funciona) · [Inicio rápido](#-inicio-rápido) · [Publicar](#-publicar-en-cloudflare) · [Seguridad](#-seguridad)
+
+<img src="docs/portada.jpg" alt="Portada de Puzzlaria" width="100%">
+
+</div>
+
+## ✨ Vista previa
+
+| Elegir partida | Armando |
+| :---: | :---: |
+| <img src="docs/elegir.jpg" alt="Elegir modo y piezas"> | <img src="docs/armando.jpg" alt="Rompecabezas a medio armar"> |
+| **Carrera en vivo** | **En equipo** |
+| <img src="docs/carrera.jpg" alt="Carrera con el avance de cada jugador"> | <img src="docs/equipo.jpg" alt="Mesa compartida con el cursor de otro jugador"> |
+
+<div align="center">
+<img src="docs/final.jpg" alt="Imagen completa con la tabla de la carrera" width="80%">
+
+<br><br>
+
+<img src="docs/movil-invitar.jpg" alt="Sala en el celular" width="30%">&nbsp;
+<img src="docs/movil-sala.jpg" alt="Carrera en el celular" width="30%">&nbsp;
+<img src="docs/movil-bandeja.jpg" alt="Bandeja de piezas en el celular" width="30%">
+</div>
+
+## 🎮 Modos de juego
+
+| Modo | Cómo se juega |
+| --- | --- |
+| **Individual** | Tú y el reloj. El avance se guarda en el navegador y el tiempo puede entrar al ranking. |
+| **Carrera** | Todos arman la misma imagen, cada uno en su mesa. Se ve el porcentaje de cada jugador y gana quien termina primero. Sin pistas. |
+| **En equipo** | Una sola mesa compartida: cursores en vivo y cada pieza queda tomada por quien la mueve. |
+
+- **12, 24, 48 o 96 piezas**, con o sin giro.
+- **Salas** con código de 5 caracteres, enlace para copiar o enviar por WhatsApp y vista previa propia.
+- **En el celular:** bandeja de piezas, zoom con dos dedos y pantalla pensada para el pulgar.
+- **Ayudas:** ver la imagen, pista, centrar la mesa. Un tiempo con pistas no entra al ranking.
+
+## 🖼️ Las ilustraciones
+
+Doce escenas originales dibujadas con código (canvas): no usan fotos ni archivos de imagen, se ven nítidas a cualquier tamaño y se animan al completar el rompecabezas.
+
+| Chile | Naturaleza | Fantasía |
+| --- | --- | --- |
+| Noche austral | Bosque de araucarias | Viaje al cosmos |
+| Desierto florido | Arrecife vivo | Parque de diversiones |
+| Puerto de colores | Deshielo antártico | El faro |
+| Volcán y lupinos | Valle de globos | Noche de fiesta |
+
+Desde el **panel** (el engranaje del pie de página, o `/admin`) puedes subir tus propias fotos, publicarlas u ocultarlas y moderar el ranking.
+
+## ⚙️ Cómo funciona
+
+```mermaid
+flowchart LR
+    N["Navegador<br>Astro + canvas"] -->|páginas| A[(Assets)]
+    N -->|/api| W["Worker"]
+    N <-->|WebSocket| S["Durable Object<br>una por sala"]
+    W --> S
+    W --> D[(D1<br>ranking e imágenes)]
+    W --> R[(R2<br>fotos subidas)]
+```
+
+- El **Worker** sirve el sitio, la API y reescribe las etiquetas Open Graph de cada sala.
+- Cada sala es un **Durable Object** con WebSockets hibernables: admite hasta 8 personas conectadas y se borra tras 24 horas sin actividad.
+- En equipo, **el servidor manda**: navegador y servidor comparten las reglas de encaje (`shared/rules.js`).
+- **D1 y R2 se crean solos** en el primer despliegue y las tablas se crean al primer uso.
+
+```text
+src/
+├── pages/        portada, juego y panel
+├── scripts/      lógica de cada página
+├── game/         motor del tablero, ilustraciones y sonido
+└── styles/       estilos comunes
+worker/           rutas, API, sala en vivo y base de datos
+shared/           reglas y catálogo (navegador + servidor)
+scripts/          genera las imágenes de vista previa
+test/             pruebas de reglas y de punta a punta
+```
+
+## 🚀 Inicio rápido
+
+Requiere **Node 22.12 o superior**.
+
+```bash
+npm install
+echo 'ADMIN_PASSWORD=elige-una-clave' > .dev.vars   # solo para probar en tu equipo
+npm run dev                                        # http://localhost:8787
+```
+
+| Comando | Qué hace |
+| --- | --- |
+| `npm run dev` | Compila y levanta el sitio completo en local |
+| `npm run build` | Compila el sitio en `dist/` |
+| `npm test` | Pruebas de las reglas del juego |
+| `python3 test/e2e.py /tmp/capturas` | Juega partidas reales en el navegador (con `npm run dev` abierto y Playwright; usa `ADMIN_PASSWORD=prueba-local`) |
+| `python3 scripts/render.py` | Vuelve a generar las imágenes de vista previa |
+| `npm run deploy` | Compila y publica en Cloudflare |
+
+## ☁️ Publicar en Cloudflare
+
+1. En el panel de Cloudflare: **Workers & Pages → Create → Import a repository** y elige este repositorio.
+2. **Build command:** `npm run build` · **Deploy command:** `npx wrangler deploy`
+3. En el Worker: **Settings → Variables and Secrets**, agrega el secreto `ADMIN_PASSWORD`.
+4. Opcional: **Settings → Domains & Routes** para usar tu dominio.
+
+> La cuenta necesita tener R2 activado. Sin `ADMIN_PASSWORD` el juego funciona igual, pero el panel queda cerrado.
+
+## 🔒 Seguridad
+
+- La clave del panel vive como secreto de Cloudflare, nunca en el código.
+- Sesión en cookie `HttpOnly`, `Secure` y `SameSite=Strict`; máximo 8 intentos cada 15 minutos.
+- Las escrituras de la API solo se aceptan desde el mismo sitio.
+- Las fotos subidas se validan (JPEG y tamaño máximo) antes de guardarse en R2.
+- El inicio de cada partida lo firma el servidor y se rechazan los tiempos imposibles. Aun así, el juego corre en el navegador: alguien con conocimientos técnicos podría hacer trampa, por eso el panel permite borrar tiempos.
+
+---
+
+<div align="center">
+
+**Puzzlaria** · Hecho en Chile 🇨🇱 · Ilustraciones originales
+
+</div>

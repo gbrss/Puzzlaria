@@ -1,0 +1,38 @@
+let ctx = null;
+let on = true;
+try { on = localStorage.getItem("puzzlaria:sound") !== "0"; } catch {}
+
+export const soundOn = () => on;
+export function toggleSound() {
+  on = !on;
+  try { localStorage.setItem("puzzlaria:sound", on ? "1" : "0"); } catch {}
+  return on;
+}
+
+function tone(freq, duration = 0.09, volume = 0.1, delay = 0) {
+  if (!on) return;
+  try {
+    ctx ||= new AudioContext();
+    if (ctx.state === "suspended") ctx.resume();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const at = ctx.currentTime + delay;
+    osc.type = "triangle";
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + duration);
+  } catch {}
+}
+
+export const sfx = {
+  snap() { tone(523, 0.1); tone(784, 0.16, 0.09, 0.07); },
+  drop() { tone(196, 0.05, 0.06); },
+  turn() { tone(330, 0.05, 0.07); },
+  tick() { tone(440, 0.12, 0.09); },
+  go() { tone(880, 0.3, 0.11); },
+  win() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.55, 0.1, 0.1 + i * 0.11)); },
+};

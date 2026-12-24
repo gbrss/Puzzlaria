@@ -1,0 +1,53 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="Puzzlaria · Administración" noindex>
+  <main class="adm">
+    <header><a class="brand" href="/">Puzzl<i>aria</i></a><button class="btn" id="out" hidden>Cerrar sesión</button></header>
+
+    <form id="login" class="glass box">
+      <h1>Administración</h1>
+      <label class="field">Clave<input type="password" id="password" autocomplete="current-password" required /></label>
+      <button class="btn gold">Entrar</button>
+    </form>
+
+    <div id="panel" hidden>
+      <form id="upload" class="glass box">
+        <h2>Subir imagen</h2>
+        <label class="field">Archivo<input type="file" id="file" accept="image/*" required /></label>
+        <canvas id="crop" width="1600" height="1000" hidden></canvas>
+        <div class="two">
+          <label class="field">Título<input id="title" maxlength="40" required /></label>
+          <label class="field">Categoría<input id="tag" maxlength="20" placeholder="Nuevas" /></label>
+        </div>
+        <button class="btn gold">Publicar</button>
+      </form>
+
+      <h2>Imágenes subidas</h2>
+      <div id="images" class="imgs"></div>
+
+      <h2>Últimos tiempos del ranking</h2>
+      <ul id="scores" class="glass"></ul>
+    </div>
+    <p id="msg" role="status"></p>
+  </main>
+  <script>import "../scripts/admin.js";</script>
+</Base>
+
+<style is:global>
+  .adm { max-width: 820px; margin: 0 auto; padding: 18px 16px 60px; }
+  .adm header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+  .box { display: grid; gap: 14px; padding: 22px; border-radius: 24px; margin-bottom: 30px; }
+  #login { max-width: 380px; margin: 60px auto; }
+  .adm h2 { margin: 6px 0 12px; font-size: 24px; }
+  .two { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+  input[type="file"] { padding: 10px; }
+  #crop { width: 100%; border-radius: 14px; }
+  .imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin-bottom: 30px; }
+  .imgs article { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--deep); }
+  .imgs img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; }
+  .imgs div { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; align-items: center; } .imgs b { width: 100%; }
+  .adm .small { min-height: 36px; padding: 0 14px; font-size: 13px; }
+  #scores { list-style: none; border-radius: 18px; padding: 6px 14px; } #scores li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); } #scores span { flex: 1; font-size: 14px; }
+  #msg { text-align: center; color: var(--gold); font-weight: 700; margin-top: 14px; }
+</style>

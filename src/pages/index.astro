@@ -1,0 +1,137 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base>
+  <header class="nav">
+    <a class="brand" href="/">Puzzl<i>aria</i></a>
+    <nav>
+      <a href="#galeria">Galería</a>
+      <a href="#ranking">Ranking</a>
+      <form id="join" autocomplete="off"><input id="code" maxlength="5" placeholder="Código" aria-label="Código de sala" /><button class="btn">Unirme</button></form>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <canvas id="hero" aria-hidden="true"></canvas>
+      <canvas id="floaters" aria-hidden="true"></canvas>
+      <div class="hero-copy">
+        <p class="eyebrow">Rompecabezas que cobran vida</p>
+        <h1>Arma la imagen.<br /><em>Mírala despertar.</em></h1>
+        <p class="lead">Ilustraciones originales que empiezan a moverse cuando pones la última pieza. Juega a tu ritmo, compite con amigos o ármala en equipo.</p>
+        <div class="cta">
+          <button class="btn gold" data-open="solo">Jugar ahora</button>
+          <button class="btn" data-open="carrera">Jugar con amigos</button>
+        </div>
+      </div>
+      <p class="caption" id="caption"></p>
+    </section>
+
+    <section class="block reveal" id="modos">
+      <h2>Tres formas de jugar</h2>
+      <div class="modes">
+        <button class="mode" data-open="solo"><canvas data-scene="cordillera"></canvas><span><b>Individual</b>Tú, la imagen y el reloj. Guarda tu avance y entra al ranking.</span></button>
+        <button class="mode" data-open="carrera"><canvas data-scene="parque"></canvas><span><b>Carrera</b>La misma imagen para todos. Cada uno en su mesa, gana quien termina primero.</span></button>
+        <button class="mode" data-open="coop"><canvas data-scene="arrecife"></canvas><span><b>En equipo</b>Una sola mesa compartida, con los cursores de todos moviéndose en vivo.</span></button>
+      </div>
+    </section>
+
+    <section class="block reveal" id="galeria">
+      <h2>Elige tu imagen</h2>
+      <div class="chips" id="tags"></div>
+      <div class="grid" id="gallery"></div>
+    </section>
+
+    <section class="block reveal" id="ranking">
+      <h2>Mejores tiempos</h2>
+      <div class="rank glass">
+        <div class="filters">
+          <select id="r-img" aria-label="Imagen"></select>
+          <select id="r-n" aria-label="Piezas"><option>12</option><option selected>24</option><option>48</option><option>96</option></select>
+          <select id="r-spin" aria-label="Giro"><option value="1">Con giro</option><option value="0">Sin giro</option></select>
+        </div>
+        <ol id="r-list"></ol>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span class="brand">Puzzl<i>aria</i></span>
+    <span>Hecho en Chile · Ilustraciones originales</span>
+    <a class="gear" href="/admin" aria-label="Administración" title="Administración">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8l1.2 2.6 2.8-.6.9 2.7 2.7.9-.6 2.8 2.6 1.2-2.6 1.2.6 2.8-2.7.9-.9 2.7-2.8-.6L12 21.2l-1.2-2.6-2.8.6-.9-2.7-2.7-.9.6-2.8L2.4 12 5 10.800l-.600-2.8 2.7-.9.9-2.7 2.8.6z" /></svg>
+    </a>
+  </footer>
+
+  <dialog id="setup" class="glass">
+    <button class="close" aria-label="Cerrar">×</button>
+    <canvas id="preview" width="640" height="400"></canvas>
+    <h3 id="s-title"></h3>
+    <div class="seg" id="s-mode" role="group" aria-label="Modo">
+      <button class="btn" data-v="solo">Individual</button>
+      <button class="btn" data-v="carrera">Carrera</button>
+      <button class="btn" data-v="coop">En equipo</button>
+    </div>
+    <div class="seg" id="s-n" role="group" aria-label="Piezas">
+      <button class="btn" data-v="12">12</button><button class="btn" data-v="24">24</button><button class="btn" data-v="48">48</button><button class="btn" data-v="96">96</button>
+    </div>
+    <div class="seg"><button class="btn" id="s-spin">Con giro</button><button class="btn" id="s-other">Otra imagen</button></div>
+    <button class="btn gold wide" id="s-go">Jugar</button>
+    <p class="error" id="s-error" hidden></p>
+  </dialog>
+
+  <script>import "../scripts/home.js";</script>
+</Base>
+
+<style is:global>
+  .nav { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: calc(14px + env(safe-area-inset-top)) clamp(16px, 4vw, 48px); }
+  .nav nav { display: flex; align-items: center; gap: 22px; font-weight: 600; font-size: 14px; }
+  .nav nav > a { text-decoration: none; color: var(--soft); } .nav nav > a:hover { color: var(--ink); }
+  #join { display: flex; gap: 6px; } #join input { width: 118px; min-height: 40px; padding: 0 12px; text-transform: uppercase; letter-spacing: 0.08em; } #join .btn { min-height: 40px; padding: 0 14px; }
+  @media (max-width: 640px) { .nav nav > a { display: none; } }
+  .hero { position: relative; min-height: max(620px, 100svh); display: flex; align-items: flex-end; overflow: hidden; isolation: isolate; }
+  .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hero::after { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(14, 12, 32, 0.85), rgba(14, 12, 32, 0.25) 60%, rgba(14, 12, 32, 0.1)), linear-gradient(0deg, var(--night) 1%, rgba(14, 12, 32, 0.6) 24%, transparent 55%, rgba(14, 12, 32, 0.55)); pointer-events: none; }
+  #hero { z-index: 0; } #floaters { z-index: 2; pointer-events: none; -webkit-mask-image: linear-gradient(transparent 56px, #000 150px); mask-image: linear-gradient(transparent 56px, #000 150px); }
+  .hero-copy { position: relative; z-index: 3; max-width: 900px; padding: 0 clamp(16px, 5vw, 72px) clamp(56px, 11vh, 120px); }
+  .hero-copy > * { animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .hero-copy > :nth-child(2) { animation-delay: 0.1s; } .hero-copy > :nth-child(3) { animation-delay: 0.2s; } .hero-copy > :nth-child(4) { animation-delay: 0.3s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(28px); } }
+  .eyebrow { color: var(--gold); font-weight: 800; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 14px; }
+  .hero h1 { font-size: clamp(36px, min(10.4vw, 5.8vw + 8px), 80px); text-shadow: 0 6px 40px rgba(0, 0, 0, 0.55); }
+  .hero h1 em { font-style: italic; background: linear-gradient(100deg, #ffd98a, #f2b84b, #ff8fa0, #ffd98a) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: hue 8s linear infinite; padding-right: 0.08em; }
+  @keyframes hue { to { background-position: 250% 0; } }
+  .lead { font-size: clamp(16px, 2vw, 19px); color: #ddd8ee; max-width: 520px; margin: 18px 0 26px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; } .cta .btn { min-height: 54px; padding: 0 30px; font-size: 16px; }
+  .caption { position: absolute; z-index: 3; right: clamp(16px, 4vw, 48px); bottom: 24px; font: italic 500 14px var(--display); color: var(--soft); }
+  @media (max-width: 640px) { .caption { display: none; } }
+  .block { max-width: 1180px; margin: 0 auto; padding: 80px 18px 0; }
+  .block h2 { font-size: clamp(28px, 4vw, 44px); text-align: center; margin-bottom: 30px; }
+  .reveal { opacity: 0; transform: translateY(40px); transition: opacity 0.8s, transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); } .reveal.in { opacity: 1; transform: none; }
+  .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+  .mode, .card { position: relative; display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 24px; background: var(--deep); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform 0.3s, border-color 0.3s, box-shadow 0.3s; }
+  .mode:hover, .card:hover, .card:focus-visible { transform: translateY(-6px); border-color: rgba(242, 184, 75, 0.7); box-shadow: 0 26px 50px -20px rgba(242, 184, 75, 0.45); }
+  .mode canvas, .card canvas { width: 100%; aspect-ratio: 16 / 10; display: block; object-fit: cover; }
+  .mode span { display: block; padding: 18px 20px 22px; color: var(--soft); font-size: 14.5px; }
+  .mode b { display: block; font: 650 24px var(--display); color: var(--ink); margin-bottom: 4px; }
+  .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: -10px 0 26px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+  .card canvas, .card img { width: 100%; aspect-ratio: 16 / 10; display: block; object-fit: cover; }
+  .card span { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 12px 16px 15px; font: 650 18px var(--display); }
+  .card small { font: 700 11px var(--body); color: var(--gold); letter-spacing: 0.12em; text-transform: uppercase; }
+  .rank { max-width: 620px; margin: 0 auto; border-radius: 24px; padding: 20px; }
+  .filters { display: grid; grid-template-columns: 2fr 1fr 1.3fr; gap: 8px; }
+  #r-list { list-style: none; margin-top: 14px; } #r-list li { display: flex; gap: 14px; padding: 11px 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  #r-list b { width: 28px; color: var(--gold); } #r-list span { flex: 1; } #r-list .empty { justify-content: center; color: var(--soft); }
+  footer { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; max-width: 1180px; margin: 90px auto 0; padding: 26px 18px calc(30px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; }
+  .gear { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--soft); transition: transform 0.5s, color 0.2s; } .gear:hover { color: var(--gold); transform: rotate(90deg); }
+  dialog#setup { margin: auto; width: min(480px, calc(100vw - 20px)); max-height: calc(100svh - 20px); overflow: auto; padding: 16px; border-radius: 28px; color: var(--ink); text-align: center; }
+  dialog#setup[open] { animation: rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  dialog::backdrop { background: rgba(6, 5, 16, 0.75); backdrop-filter: blur(6px); }
+  #preview { width: 100%; aspect-ratio: 16 / 10; border-radius: 18px; display: block; }
+  #setup h3 { font-size: 26px; margin: 12px 0 10px; }
+  .seg { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; } .seg .btn { min-height: 42px; padding: 0 17px; }
+  .wide { width: 100%; min-height: 52px; margin-top: 6px; }
+  .close { position: absolute; top: 24px; right: 24px; z-index: 2; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(10, 8, 26, 0.7); color: #fff; font-size: 22px; cursor: pointer; }
+  .error { color: var(--rose); font-weight: 700; margin-top: 10px; }
+</style>
