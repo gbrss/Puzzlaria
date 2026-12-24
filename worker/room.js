@@ -1,6 +1,6 @@
 // Una sala = un Durable Object. Guarda el estado de la partida y reparte los mensajes.
 import { DurableObject } from "cloudflare:workers";
-import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES } from "../shared/rules.js";
+import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY } from "../shared/rules.js";
 import { EMOJIS, STICKERS } from "../shared/reactions.js";
 import { gameConfig, cleanName, json, fail } from "./util.js";
 
@@ -131,6 +131,7 @@ export class Sala extends DurableObject {
       host: this.hostId(), players: this.players(), teamMs: s.teamMs,
       pieces: s.pieces?.map(pack) ?? null, locks: this.locks(),
       chat: s.chat || [], vote: this.publicVote(),
+      hintIn: Math.max(0, (s.hintAt || 0) + HINT_EVERY - Date.now()),
     };
   }
 
@@ -314,6 +315,7 @@ export class Sala extends DurableObject {
     state.status = "playing";
     state.round++;
     state.vote = null;
+    state.hintAt = 0;
     state.seed = 1 + Math.floor(Math.random() * 1e9);
     state.startAt = Date.now() + COUNTDOWN;
     state.teamMs = 0;
@@ -344,9 +346,14 @@ export class Sala extends DurableObject {
     };
 
     if (msg.t === "hint") {
+      // Una por minuto para toda la mesa; el servidor lleva la cuenta.
+      const wait = (state.hintAt || 0) + HINT_EVERY - Date.now();
+      if (wait > 0) return this.send(ws, { t: "hint", left: wait });
       const g = hint(pieces, cfg.n, (group) => free(group) && group !== me.held);
-      if (g !== null) this.publish(me, g);
-      return;
+      if (g === null) return;
+      state.hintAt = Date.now();
+      this.broadcast({ t: "hint", left: HINT_EVERY, by: me.id });
+      return this.publish(me, g);
     }
     const p = Number.isInteger(msg.i) ? pieces[msg.i] : null;
     if (!p) return;

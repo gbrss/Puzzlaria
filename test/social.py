@@ -118,6 +118,25 @@ with sync_playwright() as p:
         a.click("#rx-grid button >> nth=1")
     a.wait_for_timeout(300); print("límite:", a.inner_text("#toast"))
 
+    # Una pista por minuto: individual (se recuerda al recargar) y en equipo (para toda la mesa)
+    count = "() => document.querySelector('#table').board.joined"
+    s = page_for(browser, name="pista"); s.goto(f"{URL}/jugar/?img=faro&n=24&spin=0"); s.wait_for_timeout(1500)
+    s.click("#hint"); s.wait_for_timeout(1200); first = s.evaluate(count)
+    s.click("#hint", force=True); s.wait_for_timeout(300)
+    print("pista individual:", first, "->", s.evaluate(count), "|", s.inner_text("#hint"), s.is_disabled("#hint"))
+    s.reload(); s.wait_for_timeout(1500); print("tras recargar:", s.inner_text("#hint"), s.is_disabled("#hint"))
+    s.wait_for_timeout(60000); print("al minuto:", s.inner_text("#hint"), s.is_disabled("#hint"))
+    a = page_for(browser, name="pista-A"); a.goto(URL)
+    code = a.evaluate("fetch('/api/rooms', {method:'POST', body: JSON.stringify({img:'faro', n:24, spin:0, mode:'coop'})}).then(r => r.json()).then(d => d.code)")
+    b = page_for(browser, 390, 780, True, "pista-B"); join(a, code, "Ana"); join(b, code, "Beto")
+    a.click("#l-start"); a.wait_for_timeout(4300); a.click("#hint"); a.wait_for_timeout(900)
+    print("en equipo A:", a.inner_text("#hint"), "| B:", b.inner_text("#hint"), b.is_disabled("#hint"), b.inner_text("#toast"))
+    # Aunque alguien se salte el botón, el servidor no entrega otra
+    before = a.evaluate(count)
+    answer = a.evaluate("""code => new Promise(done => { const ws = new WebSocket(`ws://${location.host}/ws/${code}?key=${crypto.randomUUID()}&name=Trampa`);
+      ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'state') ws.send(JSON.stringify({t:'hint'})); if (m.t === 'hint') { ws.close(); done(m.left > 0 && !m.by); } }; })""", code)
+    a.wait_for_timeout(500); print("servidor rechaza:", answer, a.evaluate(count) == before)
+
     # Sin respuesta: la votación vence sola
     a = page_for(browser, name="vence-A"); a.goto(URL)
     code = a.evaluate("fetch('/api/rooms', {method:'POST', body: JSON.stringify({img:'faro', n:12, spin:0, mode:'coop'})}).then(r => r.json()).then(d => d.code)")

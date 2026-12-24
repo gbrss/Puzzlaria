@@ -150,7 +150,7 @@ import Base from "../layouts/Base.astro";
   @media (max-width: 760px) { #players { top: calc(64px + env(safe-area-inset-top)); left: 8px; right: 8px; min-width: 0; flex-direction: row; flex-wrap: wrap; justify-content: center; padding: 6px 10px; gap: 4px 14px; } .pl { grid-template-columns: 8px auto auto; font-size: 11.5px; } .pl i { width: 8px; height: 8px; } .pl u { display: none; } }
   .tools { position: absolute; z-index: 3; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 4px; padding: 5px; border-radius: 999px; white-space: nowrap; }
   .tools button { min-height: 42px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--ink); font: 700 13.5px var(--body); cursor: pointer; }
-  .tools button:hover { background: rgba(246, 241, 231, 0.12); } .tools button[aria-pressed="true"] { background: var(--gold); color: #241a05; }
+  .tools button:hover { background: rgba(246, 241, 231, 0.12); } .tools button:disabled { opacity: 0.45; cursor: default; background: none; font-variant-numeric: tabular-nums; } .tools button[aria-pressed="true"] { background: var(--gold); color: #241a05; }
   @media (max-width: 420px) { .tools button { padding: 0 10px; font-size: 13px; } }
   #tray { position: absolute; z-index: 3; left: 8px; right: 8px; bottom: calc(68px + env(safe-area-inset-bottom)); height: 96px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 20px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
   .thumb { flex: none; width: 80px; height: 80px; touch-action: pan-x; cursor: grab; filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.45)); }

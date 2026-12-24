@@ -1,7 +1,7 @@
 import { Board } from "../game/board.js";
 import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
 import { sfx, soundOn, toggleSound } from "../game/audio.js";
-import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin } from "../../shared/rules.js";
+import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, HINT_EVERY } from "../../shared/rules.js";
 import { social } from "./social.js";
 
 const $ = (s) => document.querySelector(s);
@@ -43,6 +43,7 @@ function toast(text, ms = 2600) {
 
 /* ---------- mesa y barra ---------- */
 let mode = "solo";
+let hintUntil = 0; // en salas, cuándo vuelve a haber pista
 let game = null; // datos de la partida en curso
 const board = new Board($("#table"), $("#tray"), {
   onChange: () => (mode === "solo" ? soloChange() : raceChange()),
@@ -95,12 +96,27 @@ $("#trayBtn").onclick = () => {
   saveLocal();
 };
 $("#hint").onclick = () => {
-  if (board.locked) return;
+  if (board.locked || hintLeft()) return;
   game.started = true;
   game.assisted = true;
-  if (mode === "coop") send({ t: "hint" });
-  else board.hint();
+  if (mode === "coop") return send({ t: "hint" });
+  game.hintAt = game.time;
+  board.hint();
+  paintHint();
 };
+/** Milisegundos que faltan para la próxima pista. */
+function hintLeft() {
+  if (roomCode) return Math.max(0, hintUntil - performance.now());
+  return game?.hintAt == null ? 0 : Math.max(0, game.hintAt + HINT_EVERY - game.time);
+}
+function paintHint() {
+  const button = $("#hint");
+  const s = Math.ceil(hintLeft() / 1000);
+  const text = s ? `Pista ${s}s` : "Pista";
+  if (button.textContent === text) return;
+  button.textContent = text;
+  button.disabled = !!s;
+}
 addEventListener("keydown", (e) => { if (e.key === "Escape") $("#peek").hidden = true; });
 
 const wantsTray = (n) => local("tray") ?? (innerWidth < 760 && n >= 24);
@@ -169,7 +185,7 @@ $("#r-show").onclick = () => {
 const saveKey = () => `game:${game.img}:${game.n}:${game.spin}`;
 function saveLocal() {
   if (!game || !board.pieces || board.done) return;
-  if (mode === "solo" && game.started) local(saveKey(), { p: packPieces(), t: game.time, seed: game.seed, token: game.token, assisted: game.assisted });
+  if (mode === "solo" && game.started) local(saveKey(), { p: packPieces(), t: game.time, seed: game.seed, token: game.token, assisted: game.assisted, hintAt: game.hintAt });
   if (mode === "carrera") write(sessionStorage, `room:${roomCode}:${game.round}`, packPieces());
 }
 
@@ -180,7 +196,7 @@ async function solo() {
   if (!SIZES[n] || !(sceneById(img) || custom.some((i) => i.id === img))) return location.replace("/#galeria");
   game = { img, n, spin, time: 0, started: false, assisted: false, token: null, seed: 1 + Math.floor(Math.random() * 1e9) };
   let saved = local(saveKey());
-  if (saved?.p?.length === n) Object.assign(game, { time: saved.t, seed: saved.seed, token: saved.token, assisted: saved.assisted, started: true });
+  if (saved?.p?.length === n) Object.assign(game, { time: saved.t, seed: saved.seed, token: saved.token, assisted: saved.assisted, hintAt: saved.hintAt, started: true });
   else saved = null;
   await build(game, game.seed, saved?.p);
   header(`Individual · ${n} piezas`);
@@ -326,6 +342,11 @@ function handle(m) {
   if (!room) return;
   if (m.t === "chat") lounge.add(m.message);
   else if (m.t === "react") lounge.react(m);
+  else if (m.t === "hint") {
+    hintUntil = performance.now() + m.left;
+    paintHint();
+    if (m.by && m.by !== room.you) toast(`${player(m.by)?.name || "Alguien"} usó la pista`);
+  }
   else if (m.t === "vote") lounge.setVote(m.vote, m.result);
   else if (m.t === "slow") lounge.slow();
   else if (m.t === "wait") toast(`Espera ${m.s} s para proponer otro cambio`);
@@ -372,6 +393,7 @@ async function onState(m) {
   const n = m.cfg.n;
   game = { ...m.cfg, round: m.round, started: true };
   room.startAt = performance.now() + m.startIn;
+  hintUntil = performance.now() + m.hintIn;
   header(`${modeName()} · Sala ${roomCode}`);
   lounge.state(m);
   drawRoom();
@@ -530,6 +552,7 @@ setInterval(() => {
   last = now;
   for (const [id, c] of board.cursors) if (now - c.at > 4000) { board.cursors.delete(id); board.dirty = true; }
   if (!game) return;
+  paintHint();
   if (!roomCode) {
     if (game.started && !board.done && !document.hidden && board.pieces) {
       game.time += Math.min(dt, 1000);

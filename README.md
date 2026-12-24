@@ -57,6 +57,7 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 
 - **Chat grupal** en la sala de espera y durante la partida, con aviso de mensajes nuevos.
 - **Emojis animados y stickers originales** para toda la sala o para un solo jugador (tocando su nombre).
+- **Una pista por minuto** en individual y en equipo (en equipo, una para toda la mesa). En carrera no hay pistas.
 - **Piezas ancladas al marco**: un bloque con una pieza de borde en su lugar y derecha queda fijo, sin moverse ni girar, y lo que se le una también.
 - **Votaciones en plena partida** para cambiar el número de piezas o activar y quitar el giro. Pasa con más de la mitad de los conectados y dura 30 segundos. El giro cambia sin perder el avance; cambiar las piezas arma de nuevo.
 
