@@ -51,6 +51,8 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 - **12, 24, 48 o 96 piezas**, con o sin giro.
 - **Salas** con código de 5 caracteres, enlace para copiar o enviar por WhatsApp y vista previa propia.
 - **En el celular:** bandeja de piezas, zoom con dos dedos y pantalla pensada para el pulgar.
+- **Guía animada** «Cómo se juega» la primera vez, y siempre a mano en el menú ☰.
+- **La pantalla no se apaga** mientras hay una partida en curso.
 - **Ayudas:** ver la imagen, pista, centrar la mesa. Un tiempo con pistas no entra al ranking.
 
 ### 💬 En cada sala
@@ -61,6 +63,8 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 - Los mensajes del chat **se leen sobre la mesa**, sin abrirlo, y se pueden **responder citando** el original.
 - El chat, la vista previa y los demás paneles **se cierran tocando afuera**.
 - Al cambiar la cantidad de piezas por votación **se conserva el avance**: lo anclado sigue en su lugar y los bloques armados se traducen a las piezas nuevas.
+- **Galería visual** para elegir la siguiente imagen sin salir de la sala: vista animada, categorías y 🎲 sorpresa. Los invitados pueden pedir la que quieren y el anfitrión la ve marcada con ❤.
+- **Control del anfitrión** (tocando un nombre): silenciar, pasar el mando, sacar a alguien o cerrar la sala a gente nueva. Cualquiera puede silenciar a otro solo para sí.
 - **Zumbido** para despertar a los demás: les tiembla la pantalla, suena y vibra el teléfono, cada 15 segundos.
 - **Reagrupar** ordena las piezas sueltas alrededor del tablero, cada 30 segundos (en equipo, una vez para toda la mesa).
 - **Piezas ancladas al marco**: un bloque con una pieza de borde en su lugar y derecha queda fijo, sin moverse ni girar, y lo que se le una también.

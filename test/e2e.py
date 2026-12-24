@@ -9,6 +9,7 @@ errors = []
 def page_for(browser, w=1280, h=800, mobile=False, name="p"):
     ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile)
     page = ctx.new_page()
+    page.add_init_script("try { localStorage.setItem('puzzlaria:guide', '1') } catch {}")
     page.on("pageerror", lambda e: errors.append(f"{name}: {e}"))
     page.on("console", lambda m: m.type == "error" and errors.append(f"{name} consola: {m.text}"))
     return page

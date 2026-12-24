@@ -72,6 +72,7 @@ export function social({ send, toast, onMessage, onReaction }) {
     $("#c-re-who").style.color = m.color;
     $("#c-re-text").textContent = m.text;
     $("#c-text").focus({ preventScroll: true });
+    aboveKeyboard();
   }
   $("#c-re-x").onclick = () => reply(null);
 
@@ -264,6 +265,25 @@ export function social({ send, toast, onMessage, onReaction }) {
   }
   yes.onclick = () => send({ t: "vote", yes: true });
   no.onclick = () => send({ t: "vote", yes: false });
+
+  /* ---------- teclado del celular ---------- */
+  // El teclado tapa la página sin achicarla: se mide lo que queda a la vista y el chat se acomoda ahí.
+  const input = $("#c-text"), seenArea = window.visualViewport;
+  function aboveKeyboard() {
+    if (!seenArea) return;
+    const root = document.documentElement;
+    const typing = document.activeElement === input && seenArea.scale < 1.05 && innerHeight - seenArea.height > 100;
+    root.classList.toggle("typing", typing);
+    root.style.setProperty("--seen", `${Math.round(seenArea.height)}px`);
+    root.style.setProperty("--shift", `${Math.round(seenArea.offsetTop)}px`);
+    if (!typing) return;
+    if (inline) chat.scrollIntoView({ block: "end" });
+    if (reading()) bottom();
+  }
+  seenArea?.addEventListener("resize", aboveKeyboard);
+  seenArea?.addEventListener("scroll", aboveKeyboard);
+  input.addEventListener("focus", aboveKeyboard);
+  input.addEventListener("blur", aboveKeyboard);
 
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;

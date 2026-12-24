@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import "../styles/panels.css";
 ---
 <Base title="Puzzlaria · A jugar" noindex>
   <canvas id="table" aria-label="Mesa del rompecabezas"></canvas>
@@ -10,9 +11,13 @@ import Base from "../layouts/Base.astro";
     <span id="time">0:00</span>
     <span id="count"></span>
     <button class="ico" id="chatBtn" aria-label="Chat de la sala" aria-expanded="false" hidden>💬<i id="c-badge" hidden></i></button>
-    <button class="ico" id="sound" aria-label="Sonido">♪</button>
-    <button class="ico" id="full" aria-label="Pantalla completa">⛶</button>
+    <button class="ico" id="menuBtn" aria-label="Opciones" aria-expanded="false" data-keep>☰</button>
   </header>
+  <div id="menu" class="glass" role="group" aria-label="Opciones" hidden data-keep>
+    <button type="button" id="sound" role="switch"><i>🔊</i>Efectos</button>
+    <button type="button" id="help"><i>❔</i>Cómo se juega</button>
+    <button type="button" id="full"><i>⛶</i>Pantalla completa</button>
+  </div>
   <div class="progress"><i id="bar"></i></div>
 
   <aside id="players" class="glass" hidden><button type="button" id="buzz" class="buzz" data-cool="buzz" title="Despertar a los demás" hidden><i>📳</i>Zumbido</button></aside>
@@ -33,7 +38,7 @@ import Base from "../layouts/Base.astro";
 
   <section id="lobby" class="overlay" hidden>
     <div class="sheet glass">
-      <img id="l-art" alt="" />
+      <div class="cover"><img id="l-art" alt="" /><canvas id="l-live" width="860" height="484" hidden></canvas><button type="button" class="btn" id="l-pick" data-keep hidden>🖼 <span>Elegir imagen</span></button></div>
       <div id="l-join">
         <h2>Te invitaron a jugar</h2>
         <p class="muted" id="l-what"></p>
@@ -53,14 +58,12 @@ import Base from "../layouts/Base.astro";
         <ul id="l-players"></ul>
         <button type="button" id="l-buzz" class="buzz" data-cool="buzz" title="Despertar a los demás" hidden><i>📳</i>Zumbido</button>
         <div id="l-host">
-          <div class="pick">
-            <select id="l-img" aria-label="Imagen"></select>
-            <select id="l-n" aria-label="Piezas"><option value="12">12 piezas</option><option value="24">24 piezas</option><option value="48">48 piezas</option><option value="96">96 piezas</option></select>
-            <select id="l-spin" aria-label="Giro"><option value="1">Con giro</option><option value="0">Sin giro</option></select>
-          </div>
+          <div class="seg" id="l-n" role="group" aria-label="Piezas"><button type="button" value="12">12</button><button type="button" value="24">24</button><button type="button" value="48">48</button><button type="button" value="96">96</button></div>
+          <div class="seg" id="l-spin" role="group" aria-label="Giro"><button type="button" value="1">Con giro</button><button type="button" value="0">Sin giro</button></div>
           <button class="btn gold wide" id="l-start">Empezar la partida</button>
         </div>
         <p class="muted wait" id="l-wait">Esperando a que el anfitrión empiece…</p>
+        <div class="row"><button type="button" class="link" id="l-help">¿Cómo se juega?</button><button type="button" class="link" id="l-close" hidden></button></div>
         <div id="l-chat"></div>
       </div>
     </div>
@@ -116,6 +119,11 @@ import Base from "../layouts/Base.astro";
     <u><i id="v-time"></i></u>
   </section>
 
+  <section id="who" class="glass" hidden data-keep aria-label="Jugador">
+    <h2 id="w-name"></h2>
+    <div id="w-list"></div>
+  </section>
+
   <div id="countdown" hidden><span></span></div>
 
   <section id="result" class="glass" hidden>
@@ -129,7 +137,7 @@ import Base from "../layouts/Base.astro";
     <ol id="r-list"></ol>
     <div class="row" id="r-actions">
       <button class="btn gold" id="r-again">Jugar otra vez</button>
-      <a class="btn" id="r-other" href="/#galeria">Otra imagen</a>
+      <button type="button" class="btn" id="r-other" data-keep>🖼 Otra imagen</button>
     </div>
   </section>
   <button class="btn gold" id="r-show" hidden>Ver resultado</button>
@@ -143,13 +151,11 @@ import Base from "../layouts/Base.astro";
   body { position: fixed; inset: 0; user-select: none; -webkit-user-select: none; background: radial-gradient(120% 90% at 50% 40%, #2b2654, #0e0c20 75%); }
   #table { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
   .hud { position: absolute; z-index: 4; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 16px); padding: 6px; border-radius: 999px; font-variant-numeric: tabular-nums; font-weight: 700; }
-  .ico { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(246, 241, 231, 0.09); color: var(--ink); font-size: 18px; text-decoration: none; cursor: pointer; }
-  .ico[aria-pressed="false"] { opacity: 0.45; }
   .title { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; padding-right: 6px; }
   .title b { font: 650 16px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; }
   .title small { color: var(--soft); font-size: 11px; font-weight: 700; white-space: nowrap; }
   #time { color: var(--gold); font-size: 17px; } #count { color: var(--soft); font-size: 13px; }
-  @media (max-width: 520px) { #full { display: none; } .hud { gap: 7px; } }
+  @media (max-width: 520px) { .hud { gap: 7px; } }
   .progress { position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 3px; } .progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--mint), var(--gold), var(--rose)); transition: width 0.4s; }
   #players { position: absolute; z-index: 3; top: calc(68px + env(safe-area-inset-top)); left: 10px; display: flex; flex-direction: column; gap: 7px; min-width: 170px; padding: 10px 12px; border-radius: 16px; font-size: 12.5px; font-weight: 700; pointer-events: none; }
   .pl { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 4px 7px; } .pl i { width: 10px; height: 10px; border-radius: 50%; } .pl em { font-style: normal; color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -171,17 +177,25 @@ import Base from "../layouts/Base.astro";
   #tray { position: absolute; z-index: 3; left: 8px; right: 8px; bottom: calc(68px + env(safe-area-inset-bottom)); height: 96px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 20px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
   .thumb { flex: none; width: 80px; height: 80px; touch-action: pan-x; cursor: grab; filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.45)); }
   #peek { position: absolute; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 860px); max-height: 75vh; object-fit: contain; border-radius: 16px; box-shadow: var(--shadow); }
-  .overlay { position: absolute; z-index: 8; inset: 0; display: flex; overflow: auto; padding: 14px; background: rgba(9, 7, 22, 0.72); backdrop-filter: blur(8px); }
-  .sheet { margin: auto; width: min(460px, 100%); padding: 16px; border-radius: 28px; text-align: center; animation: pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
-  @keyframes pop { from { opacity: 0; transform: translateY(24px) scale(0.97); } }
-  #l-art { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 18px; margin-bottom: 12px; display: block; }
+  .cover { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 18px; margin-bottom: 12px; }
+  .cover img, .cover canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover canvas { animation: appear 0.4s both; } @keyframes appear { from { opacity: 0; } }
+  .cover .btn { position: absolute; right: 10px; bottom: 10px; min-height: 42px; padding: 0 16px; background: rgba(14, 12, 32, 0.82); border-color: rgba(242, 184, 75, 0.7); } .cover .btn:hover { background: rgba(14, 12, 32, 0.95); }
+  .link { min-height: 36px; padding: 0 8px; border: 0; background: none; color: var(--soft); font: 700 13.5px var(--body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .link:hover { color: var(--ink); }
+  #menu { position: absolute; z-index: 10; top: calc(68px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: grid; gap: 2px; width: 250px; padding: 8px; border-radius: 20px; background: rgba(28, 24, 56, 0.97); animation: drop 0.25s both; }
+  #menu button, #w-list button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 14px; border: 0; border-radius: 13px; background: none; color: var(--ink); font: 700 14.5px var(--body); text-align: left; cursor: pointer; }
+  #menu button:hover, #w-list button:hover { background: rgba(246, 241, 231, 0.1); } #menu i, #w-list i { width: 24px; font-style: normal; text-align: center; font-size: 17px; }
+  #menu [role="switch"]::after { content: ""; width: 38px; height: 22px; margin-left: auto; border-radius: 11px; background: radial-gradient(circle at 11px 11px, #fff 8px, transparent 8.6px) rgba(246, 241, 231, 0.2); transition: background-color 0.2s; }
+  #menu [role="switch"][aria-checked="true"]::after { background: radial-gradient(circle at 27px 11px, #241a05 8px, transparent 8.6px) var(--gold); }
+  #who { position: absolute; z-index: 11; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(320px, calc(100vw - 24px)); padding: 16px 12px 12px; border-radius: 24px; background: rgba(28, 24, 56, 0.98); text-align: center; }
+  #who h2 { display: flex; align-items: center; justify-content: center; gap: 9px; margin-bottom: 8px; font-size: 22px; } #who h2 i { width: 13px; height: 13px; border-radius: 50%; }
+  #w-list { display: grid; gap: 2px; } #w-list button.bad { color: #ff9aa8; } #w-list hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px; }
   .muted { color: var(--soft); font-size: 14px; }
   .code { font-size: 46px; letter-spacing: 0.18em; color: var(--gold); padding-left: 0.18em; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0; }
   .btn.whats { background: #1f9d57; border-color: transparent; color: #fff; }
   .wide { width: 100%; min-height: 52px; margin-top: 12px; }
   #l-players { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin: 6px 0 12px; } #l-players li { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(246, 241, 231, 0.08); font-weight: 700; font-size: 13.5px; animation: pop 0.35s; } #l-players i { width: 10px; height: 10px; border-radius: 50%; }
-  .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pick select:first-child { grid-column: 1 / 3; }
   .wait { animation: pulse 1.6s ease-in-out infinite; margin: 10px 0 4px; } @keyframes pulse { 50% { opacity: 0.45; } }
   #countdown { position: absolute; z-index: 7; inset: 0; display: grid; place-items: center; pointer-events: none; }
   #countdown span { font: 800 min(34vw, 180px) var(--display); color: var(--gold); text-shadow: 0 10px 50px rgba(0, 0, 0, 0.7); }
@@ -262,6 +276,10 @@ import Base from "../layouts/Base.astro";
     #vote { top: var(--below, calc(112px + env(safe-area-inset-top))); }
     #feed { top: var(--below, calc(112px + env(safe-area-inset-top))); max-width: min(270px, 76vw); }
   }
+  /* Escribiendo en el celular: todo cabe en lo que deja libre el teclado. */
+  .typing #lobby { top: var(--shift); bottom: auto; height: var(--seen); }
+  .typing #chat.inline { height: min(320px, calc(var(--seen) - 30px)); }
+  .typing #chat:not(.inline) { top: calc(var(--shift) + 8px); height: min(420px, calc(var(--seen) - 16px)); }
   /* Con una votación abierta, los mensajes bajan para no taparla. */
   @media (max-width: 1060px) { #feed.low { top: calc(var(--below, calc(112px + env(safe-area-inset-top))) + 150px); } }
   /* ---------- reacciones que llegan ---------- */
@@ -295,9 +313,11 @@ import Base from "../layouts/Base.astro";
   @keyframes think { 25% { transform: rotate(-14deg); } 75% { transform: rotate(12deg); } }
   .emo.cohete > b { animation: launch 1.5s cubic-bezier(0.5, 0, 0.7, 1) infinite; }
   @keyframes launch { 0% { transform: translate(-36px, 36px) scale(0.8); opacity: 0; } 15% { opacity: 1; } 45% { transform: translate(-6px, 6px); } 100% { transform: translate(70px, -70px) scale(1.15); opacity: 0; } }
+  body.away > :not(#lobby, #toast, #table, script) { display: none !important; }
+  .pl s, #l-players s { text-decoration: none; font-size: 11px; }
   #players .pl[role="button"] { pointer-events: auto; cursor: pointer; }
   #l-players li[role="button"] { cursor: pointer; }
-  #toast { position: absolute; z-index: 9; top: calc(70px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: #17142f; font-weight: 800; font-size: 14px; animation: pop 0.3s; }
+  #toast { position: absolute; z-index: 21; top: calc(70px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 10px 18px; border-radius: 999px; background: var(--ink); color: #17142f; font-weight: 800; font-size: 14px; animation: pop 0.3s; }
   .buzz { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid rgba(255, 190, 80, 0.55); border-radius: 999px; background: rgba(255, 190, 80, 0.14); color: var(--gold); font: 800 12.5px var(--body); cursor: pointer; pointer-events: auto; }
   .buzz[hidden] { display: none; }
   .buzz i { font-style: normal; }
@@ -305,7 +325,6 @@ import Base from "../layouts/Base.astro";
   .buzz:disabled { opacity: 0.6; cursor: default; font-variant-numeric: tabular-nums; }
   .buzz[data-wait]::after { content: attr(data-wait); }
   #l-buzz { margin: 0 auto 12px; }
-  @keyframes ring { 25% { transform: rotate(-18deg); } 75% { transform: rotate(18deg); } }
   #alarm { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; pointer-events: none; box-shadow: inset 0 0 0 5px var(--gold), inset 0 0 70px rgba(255, 180, 60, 0.65); animation: flash 0.45s ease-in-out infinite alternate; }
   #alarm[hidden] { display: none; }
   #alarm div { display: grid; justify-items: center; gap: 2px; padding: 18px 30px 16px; border: 2px solid var(--gold); border-radius: 26px; background: rgba(28, 24, 56, 0.95); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55); text-align: center; animation: pop 0.3s; }

@@ -2,7 +2,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { newPieces, scatter, settle, rotate, moveTo, hint, joinedCount, isComplete, members, rng, setSpin, tally, SIZES, HINT_EVERY, tidy, TIDY_EVERY, regrid, BUZZ_EVERY } from "../shared/rules.js";
 import { EMOJIS, STICKERS } from "../shared/reactions.js";
-import { gameConfig, cleanName, json, fail } from "./util.js";
+import { gameConfig, imageTitle, cleanName, json, fail } from "./util.js";
 
 const COLORS = ["#f2b84b", "#5ce1c4", "#ff6b81", "#6fc3ff", "#c58bff", "#ffa25c", "#a8e063", "#ff8fc0"];
 const MAX_ONLINE = 8;
@@ -76,6 +76,14 @@ export class Sala extends DurableObject {
       server.close(4001, "La sala está llena");
       return new Response(null, { status: 101, webSocket: client });
     }
+    // El rechazo viaja como cierre del WebSocket: así el navegador sabe el motivo.
+    const refuse = (code, reason) => {
+      server.accept();
+      server.close(code, reason);
+      return new Response(null, { status: 101, webSocket: client });
+    };
+    if (state.banned?.includes(key)) return refuse(4003, "Expulsado");
+    if (!id && state.closed) return refuse(4004, "Sala cerrada");
     const isNew = !id;
     if (isNew) {
       id = state.keys[key] = state.nextId++;
@@ -128,7 +136,7 @@ export class Sala extends DurableObject {
     const s = this.state;
     return {
       t: "state", you, cfg: s.cfg, status: s.status, round: s.round, seed: s.seed, startIn: s.startAt - Date.now(),
-      host: this.hostId(), players: this.players(), teamMs: s.teamMs,
+      host: this.hostId(), closed: !!s.closed, players: this.players(), teamMs: s.teamMs,
       pieces: s.pieces?.map(pack) ?? null, locks: this.locks(),
       chat: s.chat || [], vote: this.publicVote(),
       hintIn: Math.max(0, (s.hintAt || 0) + HINT_EVERY - Date.now()),
@@ -190,9 +198,53 @@ export class Sala extends DurableObject {
     const others = this.online().filter((s) => s.id !== me.id);
     if (!others.length) return;
     player.buzzAt = Date.now();
-    for (const s of others) this.send(s.ws, { t: "buzz", name: player.name });
+    for (const s of others) this.send(s.ws, { t: "buzz", from: me.id, name: player.name });
     this.send(ws, { t: "buzz", left: BUZZ_EVERY });
     return this.save();
+  }
+
+  /** Imagen que a alguien le gustaría armar después; el anfitrión la ve marcada en la galería. */
+  async wish(me, msg) {
+    const title = await imageTitle(this.env, msg.img);
+    const player = this.state?.players[me.id];
+    if (!title || !player || player.wish === msg.img) return;
+    player.wish = msg.img;
+    this.save();
+    this.roster();
+  }
+
+  /* ---------- anfitrión ---------- */
+  /** Silenciar, pasar el mando, sacar a alguien o cerrar la sala a gente nueva. */
+  manage(me, msg) {
+    const state = this.state;
+    if (msg.t === "close") {
+      state.closed = msg.on === true;
+      this.say({ sys: true, text: state.closed ? "El anfitrión cerró la sala: no entra nadie nuevo" : "La sala está abierta otra vez" });
+    } else {
+      const id = Number(msg.id), player = state.players[id];
+      if (!player || id === me.id) return;
+      if (msg.t === "mute") {
+        player.muted = msg.on === true;
+        this.say({ sys: true, text: player.muted ? `El anfitrión silenció a ${player.name}` : `${player.name} puede hablar otra vez` });
+      } else if (msg.t === "host") {
+        if (!this.online().some((s) => s.id === id)) return;
+        state.host = id;
+        this.say({ sys: true, text: `Ahora ${player.name} es anfitrión` });
+      } else {
+        for (const [key, value] of Object.entries(state.keys)) {
+          if (value !== id) continue;
+          state.banned = [...(state.banned || []), key].slice(-60);
+          delete state.keys[key];
+        }
+        const gone = this.online().filter((s) => s.id === id);
+        delete state.players[id];
+        if (state.vote) delete state.vote.votes[id];
+        this.say({ sys: true, text: `El anfitrión sacó a ${player.name}` });
+        for (const s of gone) this.leave(s.ws, 4003, "Expulsado");
+      }
+    }
+    this.save();
+    this.roster();
   }
 
   /* ---------- votación ---------- */
@@ -255,7 +307,7 @@ export class Sala extends DurableObject {
   }
 
   roster(except) {
-    this.broadcast({ t: "players", players: this.players(), host: this.hostId(), status: this.state.status }, except);
+    this.broadcast({ t: "players", players: this.players(), host: this.hostId(), closed: !!this.state.closed, status: this.state.status }, except);
   }
 
   /* ---------- mensajes ---------- */
@@ -280,7 +332,11 @@ export class Sala extends DurableObject {
     const state = this.state;
     const isHost = this.hostId() === me.id;
     const player = state.players[me.id];
+    if (!player) return; // lo sacaron mientras este mensaje venía en camino
 
+    if (["mute", "kick", "host", "close"].includes(msg.t)) return isHost ? this.manage(me, msg) : undefined;
+    if (player.muted && ["chat", "react", "buzz", "propose", "wish"].includes(msg.t)) return this.send(ws, { t: "muted" });
+    if (msg.t === "wish") return this.tooFast(this.stick, ws) ? undefined : this.wish(me, msg);
     if (msg.t === "chat") return this.chat(ws, me, msg);
     if (msg.t === "react") return this.react(ws, me, msg);
     if (msg.t === "buzz") return this.buzz(ws, me);
@@ -346,7 +402,7 @@ export class Sala extends DurableObject {
     state.seed = 1 + Math.floor(Math.random() * 1e9);
     state.startAt = Date.now() + COUNTDOWN;
     state.teamMs = 0;
-    for (const p of Object.values(state.players)) Object.assign(p, { joined: 0, ms: 0 });
+    for (const p of Object.values(state.players)) Object.assign(p, { joined: 0, ms: 0, wish: undefined });
     for (const s of this.online()) s.ws.serializeAttachment({ id: s.id, held: null });
     state.pieces = null;
     if (state.cfg.mode === "coop") {
@@ -439,13 +495,13 @@ export class Sala extends DurableObject {
     this.leave(ws);
   }
 
-  leave(ws) {
+  leave(ws, code = 1000, reason = "adiós") {
     try {
-      ws.close(1000, "adiós");
+      ws.close(code, reason);
     } catch {}
     if (!this.state) return;
     const rest = this.online().filter((s) => s.ws !== ws);
-    this.broadcast({ t: "players", players: this.players(rest), host: this.hostId(rest), status: this.state.status }, ws);
+    this.broadcast({ t: "players", players: this.players(rest), host: this.hostId(rest), closed: !!this.state.closed, status: this.state.status }, ws);
     this.broadcast({ t: "locks", locks: Object.fromEntries(rest.filter((s) => s.held !== null).map((s) => [s.held, s.id])) }, ws);
     if (this.state.status === "playing" && this.state.cfg.mode === "carrera" && rest.length && rest.every((s) => this.state.players[s.id].ms)) {
       this.state.status = "done";

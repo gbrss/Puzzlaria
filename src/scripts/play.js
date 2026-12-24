@@ -1,8 +1,12 @@
 import { Board } from "../game/board.js";
-import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
+import { sceneById } from "../game/scenes.js";
 import { sfx, soundOn, toggleSound } from "../game/audio.js";
 import { newPieces, scatter, rng, SIZES, moveTo, joinedCount, setSpin, HINT_EVERY, TIDY_EVERY, regrid, BUZZ_EVERY } from "../../shared/rules.js";
 import { social } from "./social.js";
+import { picker } from "./picker.js";
+import { allItems, livePreview, still } from "./preview.js";
+import { album, collect } from "./album.js";
+import { openGuide, closeGuide, guideSeen } from "./guide.js";
 
 const $ = (s) => document.querySelector(s);
 const read = (area, key) => { try { return JSON.parse(area.getItem("puzzlaria:" + key)); } catch { return null; } };
@@ -41,6 +45,51 @@ function toast(text, ms = 2600) {
   toast.timer = setTimeout(() => (t.hidden = true), ms);
 }
 
+/* ---------- galería ---------- */
+const gallery = picker({
+  items: () => allItems(custom),
+  done: (id) => !!album()[id],
+  wishes() {
+    const map = new Map();
+    for (const p of room?.players || []) {
+      if (!p.wish || !p.online) continue;
+      if (!map.has(p.wish)) map.set(p.wish, []);
+      map.get(p.wish).push(p);
+    }
+    return map;
+  },
+});
+customReady.then(() => gallery.refresh());
+
+/** El anfitrión elige; los demás piden la que les gustaría. */
+function chooseImage() {
+  if (!roomCode) {
+    return gallery.open({ current: game.img, label: "Armar esta", onPick: (img) => location.assign("/jugar/?" + new URLSearchParams({ img, n: game.n, spin: game.spin })) });
+  }
+  if (isHost()) return gallery.open({ current: room.cfg.img, onPick: (img) => send({ t: "config", ...room.cfg, img }) });
+  gallery.open({
+    current: player(room.you)?.wish || room.cfg.img, heading: "¿Cuál te gustaría armar?", label: "Pedir esta",
+    onPick: (img) => { if (send({ t: "wish", img })) toast(`Le avisamos al anfitrión: «${nameOf(img)}»`); },
+  });
+}
+
+/* ---------- pantalla encendida ---------- */
+let awake = null, asking = false;
+/** Mientras haya partida o sala abierta, el teléfono no apaga la pantalla. */
+async function stayAwake() {
+  const wanted = !document.hidden && (roomCode ? !!room : !!board.pieces && !board.done);
+  if (!wanted) return awake?.release().catch(() => {});
+  if (awake || asking || !navigator.wakeLock) return;
+  asking = true;
+  try {
+    awake = await navigator.wakeLock.request("screen");
+    awake.addEventListener("release", () => (awake = null));
+  } catch {} // sin batería o sin permiso: se juega igual
+  asking = false;
+}
+document.addEventListener("visibilitychange", stayAwake);
+addEventListener("pointerup", stayAwake);
+
 /* ---------- mesa y barra ---------- */
 let mode = "solo";
 const EVERY = { hint: HINT_EVERY, tidy: TIDY_EVERY, buzz: BUZZ_EVERY };
@@ -76,9 +125,22 @@ function controls() {
   $("#trayBtn").setAttribute("aria-pressed", board.useTray);
 }
 
-$("#sound").setAttribute("aria-pressed", soundOn());
-$("#sound").onclick = () => $("#sound").setAttribute("aria-pressed", toggleSound());
-$("#full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+const menu = $("#menu");
+function showMenu(open) {
+  menu.hidden = !open;
+  $("#menuBtn").setAttribute("aria-expanded", open);
+}
+$("#menuBtn").onclick = () => showMenu(menu.hidden);
+$("#sound").setAttribute("aria-checked", soundOn());
+$("#sound").onclick = () => { $("#sound").setAttribute("aria-checked", toggleSound()); sfx.pop(); };
+$("#full").hidden = !document.documentElement.requestFullscreen;
+$("#full").onclick = () => {
+  showMenu(false);
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+};
+$("#help").onclick = () => { showMenu(false); openGuide(); };
+$("#l-help").onclick = () => openGuide();
 $("#see").onclick = () => {
   const peek = $("#peek");
   if (!board.image) return;
@@ -133,16 +195,23 @@ function paintWaits() {
     button.disabled = !!s;
   }
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#peek").hidden) $("#see").click(); });
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("#peek").hidden) $("#see").click();
+  showMenu(false);
+  $("#who").hidden = true;
+});
 // Tocar afuera cierra lo que esté abierto; si fue sobre la mesa, ese toque no mueve piezas.
 document.addEventListener("pointerdown", (e) => {
   let closed = false;
+  if (!menu.hidden && !e.target.closest("#menu, #menuBtn")) { showMenu(false); closed = true; }
+  if (!$("#who").hidden && !e.target.closest("#who")) { $("#who").hidden = true; closed = true; }
   if (!$("#peek").hidden && !e.target.closest("#peek, #see")) {
     $("#see").click();
     closed = true;
   }
-  if (lounge?.dismiss(e.target)) closed = true;
-  if (!$("#result").hidden && !e.target.closest("#result, #chat, #chatBtn, #feed")) {
+  if (!e.target.closest("[data-keep]") && lounge?.dismiss(e.target)) closed = true;
+  if (!$("#result").hidden && !e.target.closest("#result, #chat, #chatBtn, #feed, [data-keep]")) {
     $("#r-hide").click();
     closed = true;
   }
@@ -236,6 +305,8 @@ async function solo() {
     fetch("/api/start", { method: "POST", body: JSON.stringify({ img, n, spin }) })
       .then((r) => r.json()).then((d) => (game.token = d.token)).catch(() => {});
   }
+  stayAwake();
+  if (!saved && !guideSeen()) openGuide(); // el reloj parte con la primera jugada
 }
 
 function soloChange() {
@@ -250,6 +321,8 @@ function soloWin() {
   board.finish();
   status();
   game.finalMs = ms;
+  collect(game.img, { n: game.n, ms: game.assisted ? 0 : ms, solo: true });
+  stayAwake();
   showResult({
     title: "¡Completo!",
     sub: `${nameOf(game.img)} · ${game.n} piezas · ${clock(ms, true)}${game.assisted ? " · con pistas, fuera del ranking" : ""}`,
@@ -301,15 +374,54 @@ board.hooks.onCursor = (x, y) => {
 
 const lounge = roomCode ? social({ send, toast, onMessage: () => sfx.turn(), onReaction: () => sfx.pop() }) : null;
 
-/** Tocar a otro jugador abre los stickers para él. */
+/** Tocar a otro jugador abre su tarjeta. */
 function aimable(node, p) {
+  if (p.muted) node.append(el("s", { textContent: "🔇", title: "Silenciado por el anfitrión" }));
   if (p.id === room.you || !p.online) return node;
   node.setAttribute("role", "button");
   node.tabIndex = 0;
-  node.title = `Enviar un sticker a ${p.name}`;
-  node.onclick = () => lounge.aim(p.id);
-  node.onkeydown = (e) => { if (e.key === "Enter") lounge.aim(p.id); };
+  node.title = `Opciones para ${p.name}`;
+  node.dataset.keep = "";
+  node.onclick = () => openWho(p.id);
+  node.onkeydown = (e) => { if (e.key === "Enter") openWho(p.id); };
   return node;
+}
+
+// A quién no quiero escuchar yo, sin que los demás lo noten.
+const ignored = new Set(read(sessionStorage, "ignored:" + roomCode) || []);
+function openWho(id) {
+  const p = player(id), box = $("#who");
+  if (!p) return (box.hidden = true);
+  box.dataset.id = id;
+  $("#w-name").replaceChildren(dot(p.color), p.name);
+  const row = (icon, label, act, bad) => {
+    const b = el("button", { type: "button", className: bad ? "bad" : "" }, el("i", { textContent: icon }), el("span", { textContent: label }));
+    b.onclick = () => act(b);
+    return b;
+  };
+  const shut = (act) => () => { box.hidden = true; act(); };
+  const mine = ignored.has(id);
+  const rows = [
+    row("🎭", "Enviar emoji o sticker", shut(() => lounge.aim(id))),
+    row(mine ? "🔔" : "🔕", mine ? "Volver a escucharlo" : "Silenciar solo para mí", shut(() => {
+      mine ? ignored.delete(id) : ignored.add(id);
+      write(sessionStorage, "ignored:" + roomCode, [...ignored]);
+      toast(mine ? `Vuelves a ver los mensajes de ${p.name}` : `No verás mensajes, stickers ni zumbidos de ${p.name}`);
+    })),
+  ];
+  if (isHost()) {
+    rows.push(el("hr"),
+      row(p.muted ? "🔈" : "🔇", p.muted ? "Quitar silencio en la sala" : "Silenciar en la sala", shut(() => send({ t: "mute", id, on: !p.muted }))),
+      row("★", "Hacer anfitrión", shut(() => send({ t: "host", id }))),
+      row("🚪", "Sacar de la sala", (b) => {
+        if (b.dataset.sure) return shut(() => { send({ t: "kick", id }); if (!room.closed) toast("Si quieres que no entre nadie más, cierra la sala", 4500); })();
+        b.dataset.sure = 1;
+        b.lastChild.textContent = "¿Seguro? Toca otra vez";
+      }, true),
+      row(room.closed ? "🔓" : "🔒", room.closed ? "Abrir la sala a gente nueva" : "Cerrar la sala a gente nueva", shut(() => send({ t: "close", on: !room.closed }))));
+  }
+  $("#w-list").replaceChildren(...rows);
+  box.hidden = false;
 }
 
 const player = (id) => room?.players.find((p) => p.id === id);
@@ -317,17 +429,28 @@ const isHost = () => room && room.host === room.you;
 const inviteUrl = () => `${location.origin}/sala/${roomCode}`;
 const modeName = () => (room.cfg.mode === "coop" ? "En equipo" : "Carrera");
 
+/** No se puede entrar (o seguir) en la sala: se explica y se ofrece volver al inicio. */
+function turnedAway(title, text) {
+  write(sessionStorage, "in:" + roomCode, null);
+  room = null;
+  closeGuide();
+  gallery.close();
+  stayAwake();
+  live.stop();
+  document.body.classList.add("away");
+  $("#lobby").hidden = $("#l-join").hidden = false;
+  $("#l-room").hidden = $("#l-pick").hidden = $("#l-live").hidden = true;
+  $("#l-join h2").textContent = title;
+  $("#l-what").textContent = text;
+  $("#l-form").replaceWith(el("a", { className: "btn gold wide", href: "/", textContent: "Ir al inicio" }));
+  if (!$("#l-art").getAttribute("src")) $("#l-art").src = "/og.jpg";
+}
+
 async function enterRoom() {
   $("#lobby").hidden = false;
   $("#tools").hidden = true;
   const res = await fetch("/api/rooms/" + roomCode);
-  if (!res.ok) {
-    $("#l-join h2").textContent = "Esa sala no existe";
-    $("#l-what").textContent = "Puede que haya expirado. Crea una nueva desde el inicio.";
-    $("#l-form").replaceWith(el("a", { className: "btn gold wide", href: "/", textContent: "Ir al inicio" }));
-    $("#l-art").src = "/og.jpg";
-    return;
-  }
+  if (!res.ok) return turnedAway("Esa sala no existe", "Puede que haya expirado. Crea una nueva desde el inicio.");
   const info = await res.json();
   mode = info.mode;
   await customReady;
@@ -360,7 +483,9 @@ function connect() {
     handle(message);
   };
   socket.onclose = (e) => {
-    if (e.code === 4001) return toast("La sala está llena", 8000);
+    if (e.code === 4001) return turnedAway("La sala está llena", "Caben hasta 8 personas a la vez. Prueba en un rato o crea otra sala.");
+    if (e.code === 4003) return turnedAway("Saliste de la sala", "El anfitrión te sacó de esta sala.");
+    if (e.code === 4004) return turnedAway("La sala está cerrada", "El anfitrión ya no deja entrar a gente nueva.");
     toast("Reconectando…");
     setTimeout(connect, Math.min(8000, 800 * 2 ** retry++));
   };
@@ -370,10 +495,11 @@ setInterval(() => send({ t: "ping" }), 25000);
 function handle(m) {
   if (m.t === "state") return onState(m);
   if (!room) return;
-  if (m.t === "chat") lounge.add(m.message);
-  else if (m.t === "react") lounge.react(m);
+  if (m.t === "chat") { if (!ignored.has(m.message.id)) lounge.add(m.message); }
+  else if (m.t === "react") { if (!ignored.has(m.from)) lounge.react(m); }
+  else if (m.t === "muted") toast("El anfitrión te silenció");
   else if (m.t === "buzz") {
-    if (m.name) return buzzed(m.name);
+    if (m.name) return ignored.has(m.from) ? undefined : buzzed(m.name);
     until.buzz = performance.now() + m.left;
     paintWaits();
     if (m.left === BUZZ_EVERY) toast("📳 Zumbido enviado", 1600);
@@ -393,7 +519,11 @@ function handle(m) {
   else if (m.t === "slow") lounge.slow();
   else if (m.t === "wait") toast(`Espera ${m.s} s para proponer otro cambio`);
   else if (m.t === "players") {
-    Object.assign(room, { players: m.players, host: m.host, status: m.status });
+    const before = new Map(room.players.map((p) => [p.id, p.wish]));
+    Object.assign(room, { players: m.players, host: m.host, closed: m.closed, status: m.status });
+    const fan = isHost() && m.players.find((p) => p.wish && p.id !== room.you && p.wish !== before.get(p.id));
+    if (fan) toast(`❤ ${fan.name} quiere armar «${nameOf(fan.wish)}»`, 4000);
+    gallery.refresh();
     drawRoom();
   } else if (m.t === "locks") setLocks(m.locks);
   else if (!board.pieces || mode !== "coop") return;
@@ -439,9 +569,12 @@ async function onState(m) {
   until.tidy = performance.now() + m.tidyIn;
   until.buzz = performance.now() + m.buzzIn;
   header(`${modeName()} · Sala ${roomCode}`);
-  lounge.state(m);
+  lounge.state({ ...m, chat: m.chat.filter((c) => !ignored.has(c.id)) });
   drawRoom();
-  if (m.status === "lobby") return;
+  stayAwake();
+  if (m.status === "lobby") return void (guideSeen() || openGuide());
+  // Empieza la partida: nada debe quedar tapando la mesa.
+  if (m.status === "playing") { gallery.close(); closeGuide(); $("#who").hidden = true; }
   const same = board.round === m.round && !!board.pieces;
   // La votación pudo cambiar la cantidad de piezas; quien ya terminó su carrera se queda como está.
   const resized = same && board.geo.n !== n && !(mode === "carrera" && board.done);
@@ -518,6 +651,7 @@ function raceWin() {
   showResult({ title: "¡Terminaste!", sub: `${clock(elapsed, true)} · esperando los tiempos…`, actions: false });
 }
 
+const live = livePreview($("#l-live"));
 function drawRoom() {
   const lobby = room.status === "lobby";
   $("#lobby").hidden = !lobby;
@@ -535,7 +669,17 @@ function drawRoom() {
     board.cv.getContext("2d").clearRect(0, 0, board.cv.width, board.cv.height);
     $("#tray").hidden = $("#tools").hidden = $("#result").hidden = $("#r-show").hidden = $("#players").hidden = true;
     $("#countdown").hidden = true;
-    $("#l-art").src = artOf(room.cfg.img);
+    if ($("#l-art").dataset.img !== room.cfg.img) {
+      $("#l-art").dataset.img = room.cfg.img;
+      $("#l-art").src = artOf(room.cfg.img);
+      const item = allItems(custom).find((i) => i.id === room.cfg.img);
+      $("#l-live").hidden = still || !item?.draw;
+      live.show(item?.draw ? item : null);
+    }
+    $("#l-pick").hidden = false;
+    $("#l-pick span").textContent = isHost() ? "Elegir imagen" : "Pedir otra";
+    $("#l-close").hidden = !isHost();
+    $("#l-close").textContent = room.closed ? "🔒 Sala cerrada · abrir" : "🔓 Sala abierta · cerrar";
     $("#l-code").textContent = roomCode;
     $("#l-info").textContent = `${modeName()} · ${nameOf(room.cfg.img)} · ${room.cfg.n} piezas · ${room.cfg.spin ? "con" : "sin"} giro`;
     $("#l-whats").href = "https://wa.me/?text=" + encodeURIComponent(`Armemos «${nameOf(room.cfg.img)}» en Puzzlaria: ${inviteUrl()}`);
@@ -543,11 +687,11 @@ function drawRoom() {
       aimable(el("li", {}, dot(p.color), p.name + (p.id === room.host ? " ★" : "") + (p.id === room.you ? " (tú)" : "")), p)));
     $("#l-host").hidden = !isHost();
     $("#l-wait").hidden = isHost();
-    $("#l-img").value = room.cfg.img;
-    $("#l-n").value = room.cfg.n;
-    $("#l-spin").value = room.cfg.spin;
+    for (const [id, key] of [["#l-n", "n"], ["#l-spin", "spin"]]) for (const b of $(id).children) b.setAttribute("aria-pressed", +b.value === room.cfg[key]);
     return;
   }
+  live.stop();
+  delete $("#l-art").dataset.img;
   const list = room.players.filter((p) => p.online || p.joined);
   const panel = $("#players");
   panel.hidden = board.done;
@@ -582,7 +726,17 @@ function roomResult() {
   }
   $("#players").hidden = true;
   const over = room.status === "done";
-  showResult({ title, sub: over && !host ? sub + " · el anfitrión puede lanzar otra" : sub, rows, actions: over && host });
+  $("#r-again").hidden = !host;
+  $("#r-other").textContent = host ? "🖼 Otra imagen" : "❤ Pedir otra imagen";
+  // Una sola vez por partida, aunque se recargue la página.
+  if (read(sessionStorage, "got:" + roomCode) !== room.round) {
+    const ms = room.cfg.mode === "coop" ? room.teamMs : player(room.you)?.ms;
+    if (ms) {
+      write(sessionStorage, "got:" + roomCode, room.round);
+      collect(room.cfg.img, { n: room.cfg.n, ms });
+    }
+  }
+  showResult({ title, sub: over && !host ? sub + " · el anfitrión puede lanzar otra" : sub, rows, actions: over });
 }
 
 $("#r-again").onclick = () => {
@@ -590,15 +744,12 @@ $("#r-again").onclick = () => {
   local(saveKey(), null);
   location.reload();
 };
-$("#r-other").onclick = (e) => {
-  if (!roomCode) return;
-  e.preventDefault();
-  send({ t: "config", ...room.cfg });
-};
+$("#r-other").onclick = $("#l-pick").onclick = chooseImage;
 $("#l-start").onclick = () => send({ t: "start" });
-for (const id of ["#l-img", "#l-n", "#l-spin"]) {
-  $(id).onchange = () => send({ t: "config", img: $("#l-img").value, n: +$("#l-n").value, spin: +$("#l-spin").value });
+for (const [id, key] of [["#l-n", "n"], ["#l-spin", "spin"]]) {
+  $(id).onclick = (e) => { if (e.target.value) send({ t: "config", ...room.cfg, [key]: +e.target.value }); };
 }
+$("#l-close").onclick = () => send({ t: "close", on: !room.closed });
 $("#l-copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText(inviteUrl());
@@ -607,8 +758,6 @@ $("#l-copy").onclick = async () => {
     toast(inviteUrl(), 8000);
   }
 };
-const fillImages = () => $("#l-img").replaceChildren(...groupedOptions([...custom.map((i) => ({ id: i.id, name: i.title, tag: i.tag || "Subidas" })), ...scenes]));
-
 // En el celular la tira de jugadores puede ocupar varias líneas: los avisos van debajo de ella.
 new ResizeObserver(() => {
   const { height, bottom } = $("#players").getBoundingClientRect();
@@ -686,6 +835,5 @@ setInterval(() => {
 addEventListener("pagehide", saveLocal);
 
 if (roomCode) {
-  customReady.then(fillImages);
   enterRoom().catch(() => toast("No se pudo conectar con la sala", 6000));
 } else solo().catch((e) => toast(e.message, 6000));

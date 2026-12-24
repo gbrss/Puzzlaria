@@ -10,6 +10,7 @@ BOARD = "document.querySelector('#table').board"
 def page_for(browser, w=1280, h=800, mobile=False, name="p"):
     ctx = browser.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile)
     page = ctx.new_page()
+    page.add_init_script("try { localStorage.setItem('puzzlaria:guide', '1') } catch {}")
     page.on("pageerror", lambda e: errors.append(f"{name}: {e}"))
     page.on("console", lambda m: m.type == "error" and errors.append(f"{name} consola: {m.text}"))
     return page
@@ -157,7 +158,7 @@ with sync_playwright() as p:
     a.click("#rx-grid button >> nth=0"); a.wait_for_timeout(900)
     print("sticker a la sala (lobby):", seen())
     a.wait_for_timeout(3200); a.click("#l-start"); a.wait_for_timeout(4300)
-    a.locator("#players .pl[role=button]").filter(has_text="Beto").click(); a.wait_for_timeout(400)
+    a.locator("#players .pl[role=button]").filter(has_text="Beto").click(); a.click("#w-list button >> nth=0"); a.wait_for_timeout(400)
     a.screenshot(path=f"{OUT}/stickers-panel.png")
     a.click("#rx-grid button >> nth=4"); a.wait_for_timeout(900); b.screenshot(path=f"{OUT}/sticker-llega-m.png")
     print("sticker solo a Beto:", seen())

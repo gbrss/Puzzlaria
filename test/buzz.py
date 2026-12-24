@@ -12,6 +12,7 @@ with sync_playwright() as p:
     def player(who, mobile=False):
         size = {"width": 390, "height": 780} if mobile else {"width": 1280, "height": 800}
         page = browser.new_context(viewport=size, is_mobile=mobile, has_touch=mobile).new_page()
+        page.add_init_script("try { localStorage.setItem('puzzlaria:guide', '1') } catch {}")
         page.on("pageerror", lambda e: errors.append(f"{who}: {e}"))
         page.add_init_script("window.vib = 0; navigator.vibrate = () => (window.vib++, true)")
         return page
