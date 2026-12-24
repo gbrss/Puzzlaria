@@ -55,7 +55,9 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 
 ## 🖼️ Las ilustraciones
 
-Doce escenas originales dibujadas con código (canvas): no usan fotos ni archivos de imagen, se ven nítidas a cualquier tamaño y se animan al completar el rompecabezas.
+84 escenas originales dibujadas con código (canvas), en doce categorías: Chile, Naturaleza, Fantasía, Animales, Bajo el mar, Espacio, Ciudades, Cuentos, Dinosaurios, Transportes, Dulces y Navidad. No usan fotos, se ven nítidas a cualquier tamaño y se animan al completar el rompecabezas.
+
+Si cambias una ilustración, vuelve a generar sus miniaturas y vistas previas con `python3 scripts/render.py`.
 
 | Chile | Naturaleza | Fantasía |
 | --- | --- | --- |

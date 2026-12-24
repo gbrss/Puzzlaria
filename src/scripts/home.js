@@ -1,4 +1,4 @@
-import { scenes, sceneById } from "../game/scenes.js";
+import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
 import { piecePath } from "../game/board.js";
 
 const $ = (s) => document.querySelector(s);
@@ -21,7 +21,7 @@ function paint(canvas, item, t) {
 
 /* ---------- portada ---------- */
 const hero = $("#hero"), floaters = $("#floaters");
-const order = ["globos", "cordillera", "arrecife", "faro", "lupinos", "cosmos", "fiesta", "desierto"].map(sceneById);
+const order = ["globos", "ballena", "castillo", "cordillera", "astronauta", "helados", "trex", "trineo", "paris", "arrecife", "tren", "panda"].map(sceneById);
 let slide = 0, slideStart = performance.now(), heroVisible = true;
 const buffer = document.createElement("canvas");
 let bits = [], pointer = [0, 0];
@@ -37,9 +37,8 @@ function sizeHero() {
 }
 
 function makeBits(w, h) {
-  const art = document.createElement("canvas");
-  art.width = 640; art.height = 400;
   const count = w < 700 ? 6 : 13;
+  const offset = Math.floor(Math.random() * scenes.length);
   bits = Array.from({ length: count }, (_, i) => {
     const size = (w < 700 ? 40 : 56) + Math.random() * 46;
     const sprite = document.createElement("canvas");
@@ -47,12 +46,15 @@ function makeBits(w, h) {
     const g = sprite.getContext("2d");
     const flip = () => (Math.random() < 0.5 ? -1 : 1);
     const path = piecePath(size, size, flip(), flip(), flip(), flip());
-    paint(art, scenes[(i * 5 + 1) % scenes.length], 0);
-    g.translate(size, size);
-    g.save(); g.clip(path);
-    g.drawImage(art, -80 - Math.random() * 380, -60 - Math.random() * 160);
-    g.restore();
-    g.strokeStyle = "rgba(255,255,255,.65)"; g.lineWidth = 2; g.stroke(path);
+    const art = new Image();
+    art.onload = () => {
+      g.translate(size, size);
+      g.save(); g.clip(path);
+      g.drawImage(art, -80 - Math.random() * 380, -60 - Math.random() * 160, 640, 400);
+      g.restore();
+      g.strokeStyle = "rgba(255,255,255,.65)"; g.lineWidth = 2; g.stroke(path);
+    };
+    art.src = `/thumbs/${scenes[(offset + i * 13) % scenes.length].id}.jpg`;
     const depth = 0.35 + Math.random() * 0.65;
     const x = w < 700 ? Math.random() * w : w * (0.5 + Math.random() * 0.5);
     return { sprite, x, y: Math.random() * (w < 700 ? h * 0.42 : h), depth, a: Math.random() * 6.3, va: (Math.random() - 0.5) * 0.35 };
@@ -90,60 +92,115 @@ function drawHero(now) {
 
 /* ---------- galería y modos ---------- */
 const live = new Set();
-function thumb(canvas, item) {
-  canvas.width = 480; canvas.height = 300;
-  paint(canvas, item, 0);
-  canvas.item = item;
-}
 const touch = matchMedia("(hover: none)").matches;
 const centerWatch = new IntersectionObserver((entries) => {
-  for (const e of entries) e.isIntersecting && !still ? live.add(e.target) : live.delete(e.target);
+  for (const e of entries) e.isIntersecting && !still ? e.target.play() : e.target.stop();
 }, { rootMargin: "-38% 0px -38% 0px" });
+/** Anima al pasar el cursor o, en pantallas táctiles, cuando queda al centro. */
 function animateOn(el) {
-  const canvas = el.querySelector("canvas");
-  if (!canvas) return;
-  if (touch) return centerWatch.observe(canvas);
-  const on = () => !still && live.add(canvas), off = () => live.delete(canvas);
-  el.addEventListener("pointerenter", on); el.addEventListener("pointerleave", off);
-  el.addEventListener("focus", on); el.addEventListener("blur", off);
+  if (still) return;
+  if (touch) return centerWatch.observe(el);
+  el.addEventListener("pointerenter", el.play); el.addEventListener("pointerleave", el.stop);
+  el.addEventListener("focus", el.play); el.addEventListener("blur", el.stop);
 }
 
 document.querySelectorAll(".mode").forEach((el) => {
   const canvas = el.querySelector("canvas");
-  thumb(canvas, sceneById(canvas.dataset.scene));
+  canvas.width = 640; canvas.height = 400;
+  canvas.item = sceneById(canvas.dataset.scene);
+  paint(canvas, canvas.item, 0);
+  el.play = () => live.add(canvas);
+  el.stop = () => live.delete(canvas);
   animateOn(el);
 });
 
-let tag = "Todas";
+function media(item) {
+  const box = document.createElement("div");
+  box.className = "media";
+  const still = new Image();
+  still.alt = ""; still.loading = "lazy"; still.decoding = "async";
+  still.width = 640; still.height = 400;
+  still.src = item.draw ? `/thumbs/${item.id}.jpg` : `/img/${item.id}-thumb`;
+  box.append(still);
+  return box;
+}
+
+function card(item) {
+  const el = document.createElement("button");
+  el.className = "card";
+  const art = media(item);
+  const label = document.createElement("span");
+  const small = document.createElement("small");
+  small.textContent = item.tag;
+  label.append(document.createTextNode(item.name), small);
+  el.append(art, label);
+  el.onclick = () => open(null, item.id);
+  if (item.draw) {
+    let canvas;
+    el.play = () => {
+      if (canvas) return;
+      canvas = document.createElement("canvas");
+      canvas.width = 640; canvas.height = 400;
+      canvas.item = item;
+      paint(canvas, item, 0);
+      art.append(canvas);
+      live.add(canvas);
+    };
+    el.stop = () => {
+      if (!canvas) return;
+      live.delete(canvas);
+      canvas.remove();
+      canvas = null;
+    };
+    animateOn(el);
+  }
+  return el;
+}
+
+/** En «Todas» se alternan las categorías para que la primera tanda muestre de todo. */
+function mixed(list) {
+  const groups = new Map();
+  for (const item of list) {
+    if (!groups.has(item.tag)) groups.set(item.tag, []);
+    groups.get(item.tag).push(item);
+  }
+  const rows = [...groups.values()], out = [];
+  for (let i = 0; out.length < list.length; i++) for (const row of rows) if (row[i]) out.push(row[i]);
+  return out;
+}
+
+const PAGE = 24;
+let tag = "Todas", shown = PAGE;
 function gallery() {
-  const tags = ["Todas", ...new Set(items.map((i) => i.tag))];
-  $("#tags").replaceChildren(...tags.map((name) => {
+  const counts = new Map([["Todas", items.length]]);
+  for (const i of items) counts.set(i.tag, (counts.get(i.tag) || 0) + 1);
+  $("#tags").replaceChildren(...[...counts].map(([name, count]) => {
     const b = document.createElement("button");
-    b.className = "btn"; b.textContent = name; b.setAttribute("aria-pressed", name === tag);
-    b.onclick = () => { tag = name; gallery(); };
+    b.className = "btn"; b.setAttribute("aria-pressed", name === tag);
+    b.append(name, Object.assign(document.createElement("small"), { textContent: count }));
+    b.onclick = () => { tag = name; shown = PAGE; gallery(); };
     return b;
   }));
+  const list = tag === "Todas" ? mixed(items) : items.filter((i) => i.tag === tag);
+  centerWatch.disconnect();
   live.clear();
-  $("#gallery").replaceChildren(...items.filter((i) => tag === "Todas" || i.tag === tag).map((item) => {
-    const card = document.createElement("button");
-    card.className = "card";
-    let media;
-    if (item.draw) { media = document.createElement("canvas"); thumb(media, item); }
-    else { media = new Image(); media.src = `/img/${item.id}-thumb`; media.alt = ""; media.loading = "lazy"; }
-    const label = document.createElement("span");
-    const name = document.createTextNode(item.name);
-    const small = document.createElement("small");
-    small.textContent = item.tag;
-    label.append(name, small);
-    card.append(media, label);
-    card.onclick = () => open(null, item.id);
-    if (item.draw) animateOn(card);
-    return card;
-  }));
+  document.querySelectorAll(".mode").forEach(animateAgain);
+  $("#gallery").replaceChildren(...list.slice(0, shown).map(card));
+  const more = $("#more");
+  more.hidden = list.length <= shown;
+  more.textContent = `Ver más imágenes (${list.length - shown})`;
+  more.onclick = () => {
+    const from = shown;
+    shown += PAGE;
+    $("#gallery").append(...list.slice(from, shown).map(card));
+    more.hidden = list.length <= shown;
+    more.textContent = `Ver más imágenes (${list.length - shown})`;
+  };
   const select = $("#r-img"), value = select.value;
-  select.replaceChildren(...items.map((i) => new Option(i.name, i.id)));
+  select.replaceChildren(...groupedOptions(items));
   if (value) select.value = value;
 }
+const animateAgain = (el) => touch && !still && centerWatch.observe(el);
 
 /* ---------- preparar partida ---------- */
 const dialog = $("#setup");

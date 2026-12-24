@@ -38,7 +38,7 @@ async function load() {
       const info = el("div", {}, el("b", { textContent: `${image.title} · ${image.tag}` }), toggle, danger("Borrar", () => call(`/images/${image.id}`, { method: "DELETE" })));
       // Las ocultas no se sirven como públicas en la galería, pero aquí se siguen viendo.
       return el("article", {}, el("img", { src: `/img/${image.id}-thumb`, alt: "" }), info);
-    }) : [el("p", { textContent: "Todavía no has subido imágenes. Las doce ilustraciones incluidas siempre están disponibles." })]));
+    }) : [el("p", { textContent: "Todavía no has subido imágenes. Las ilustraciones incluidas siempre están disponibles." })]));
     const titles = new Map(images.map((i) => [i.id, i.title]));
     $("#scores").replaceChildren(...(scores.length ? scores.map((s) => el("li", {},
       el("span", { textContent: `${s.name} · ${(s.ms / 1000).toFixed(1)} s · ${s.n} piezas · ${sceneById(s.img)?.name || titles.get(s.img) || s.img}` }),

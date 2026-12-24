@@ -35,6 +35,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 650; line-height: 1.08; l
 @keyframes shine { 0%, 62% { transform: translateX(-110%); } 90%, 100% { transform: translateX(110%); } }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 input, select { width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(10, 8, 26, 0.6); color: var(--ink); font: 500 16px var(--body); }
+select option, select optgroup { background: #17132e; color: #f6f1e7; }
 input:focus, select:focus { border-color: var(--gold); outline: none; }
 label.field { display: block; text-align: left; font-size: 13px; font-weight: 700; color: var(--soft); }
 label.field > input, label.field > select { margin-top: 6px; }

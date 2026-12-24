@@ -18,7 +18,7 @@ import Base from "../layouts/Base.astro";
       <div class="hero-copy">
         <p class="eyebrow">Rompecabezas que cobran vida</p>
         <h1>Arma la imagen.<br /><em>Mírala despertar.</em></h1>
-        <p class="lead">Ilustraciones originales que empiezan a moverse cuando pones la última pieza. Juega a tu ritmo, compite con amigos o ármala en equipo.</p>
+        <p class="lead">84 ilustraciones originales que empiezan a moverse cuando pones la última pieza. Juega a tu ritmo, compite con amigos o ármala en equipo.</p>
         <div class="cta">
           <button class="btn gold" data-open="solo">Jugar ahora</button>
           <button class="btn" data-open="carrera">Jugar con amigos</button>
@@ -40,6 +40,7 @@ import Base from "../layouts/Base.astro";
       <h2>Elige tu imagen</h2>
       <div class="chips" id="tags"></div>
       <div class="grid" id="gallery"></div>
+      <button class="btn more" id="more" hidden></button>
     </section>
 
     <section class="block reveal" id="ranking">
@@ -111,12 +112,18 @@ import Base from "../layouts/Base.astro";
   .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
   .mode, .card { position: relative; display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 24px; background: var(--deep); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform 0.3s, border-color 0.3s, box-shadow 0.3s; }
   .mode:hover, .card:hover, .card:focus-visible { transform: translateY(-6px); border-color: rgba(242, 184, 75, 0.7); box-shadow: 0 26px 50px -20px rgba(242, 184, 75, 0.45); }
-  .mode canvas, .card canvas { width: 100%; aspect-ratio: 16 / 10; display: block; object-fit: cover; }
+  .mode canvas { width: 100%; aspect-ratio: 16 / 10; display: block; object-fit: cover; }
   .mode span { display: block; padding: 18px 20px 22px; color: var(--soft); font-size: 14.5px; }
   .mode b { display: block; font: 650 24px var(--display); color: var(--ink); margin-bottom: 4px; }
   .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: -10px 0 26px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
-  .card canvas, .card img { width: 100%; aspect-ratio: 16 / 10; display: block; object-fit: cover; }
+  .media { position: relative; aspect-ratio: 16 / 10; overflow: hidden; }
+  .media img, .media canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .media canvas { animation: appear 0.35s both; }
+  @keyframes appear { from { opacity: 0; } }
+  .card:hover .media img, .card:hover .media canvas { transform: scale(1.05); }
+  .chips small { margin-left: 7px; font-size: 11px; opacity: 0.6; }
+  .more { display: flex; margin: 28px auto 0; min-height: 52px; padding: 0 30px; } .more[hidden] { display: none; }
   .card span { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 12px 16px 15px; font: 650 18px var(--display); }
   .card small { font: 700 11px var(--body); color: var(--gold); letter-spacing: 0.12em; text-transform: uppercase; }
   .rank { max-width: 620px; margin: 0 auto; border-radius: 24px; padding: 20px; }

@@ -1,5 +1,5 @@
 import { Board } from "../game/board.js";
-import { scenes, sceneById } from "../game/scenes.js";
+import { scenes, sceneById, groupedOptions } from "../game/scenes.js";
 import { sfx, soundOn, toggleSound } from "../game/audio.js";
 import { newPieces, scatter, rng, SIZES, moveTo, joinedCount } from "../../shared/rules.js";
 
@@ -21,7 +21,7 @@ const dot = (color) => { const i = el("i"); i.style.background = color; return i
 const roomCode = location.pathname.match(/^\/sala\/([A-Za-z0-9]{5})/)?.[1].toUpperCase();
 let custom = [];
 const nameOf = (id) => sceneById(id)?.name || custom.find((i) => i.id === id)?.title || "Rompecabezas";
-const artOf = (id) => (id.startsWith("u-") ? `/img/${id}` : `/og/${id}.jpg`);
+const artOf = (id) => (id.startsWith("u-") ? `/img/${id}` : `/thumbs/${id}.jpg`);
 const customReady = fetch("/api/images").then((r) => r.json()).then((d) => (custom = d.images || [])).catch(() => {});
 
 async function sourceFor(id) {
@@ -479,7 +479,7 @@ $("#l-copy").onclick = async () => {
     toast(inviteUrl(), 8000);
   }
 };
-const fillImages = () => $("#l-img").replaceChildren(...[...custom.map((i) => new Option(i.title, i.id)), ...scenes.map((s) => new Option(s.name, s.id))]);
+const fillImages = () => $("#l-img").replaceChildren(...groupedOptions([...custom.map((i) => ({ id: i.id, name: i.title, tag: i.tag || "Subidas" })), ...scenes]));
 
 /* ---------- reloj ---------- */
 let last = performance.now(), shown = -1;
