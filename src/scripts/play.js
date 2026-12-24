@@ -854,6 +854,11 @@ new ResizeObserver(() => {
   const { height, bottom } = $("#players").getBoundingClientRect();
   if (height) document.documentElement.style.setProperty("--below", `${Math.round(bottom) + 8}px`);
   else document.documentElement.style.removeProperty("--below");
+  // Y las piezas también parten debajo de ella.
+  const top = height ? Math.round(bottom) + 8 : 0;
+  if (Math.abs((board.top || 0) - top) < 4) return;
+  board.top = top;
+  if (board.pieces && !board.drag) board.fit();
 }).observe($("#players"));
 
 /* ---------- zumbido ---------- */

@@ -1,5 +1,6 @@
-import { cordillera, desierto, puerto } from "./base.js";
-import { lupinos, araucarias, arrecife, antartica, globos, cosmos, parque, faro, fiesta } from "./scenes-more.js";
+import chile from "./art/chile.js";
+import naturaleza from "./art/naturaleza.js";
+import fantasia from "./art/fantasia.js";
 import animales from "./art/animales.js";
 import mar from "./art/mar.js";
 import espacio from "./art/espacio.js";
@@ -11,7 +12,7 @@ import dulces from "./art/dulces.js";
 import navidad from "./art/navidad.js";
 import { SCENES } from "../../shared/catalog.js";
 
-const DRAW = { cordillera, desierto, puerto, lupinos, araucarias, arrecife, antartica, globos, cosmos, parque, faro, fiesta, ...animales, ...mar, ...espacio, ...ciudades, ...cuentos, ...dinos, ...transportes, ...dulces, ...navidad };
+const DRAW = { ...chile, ...naturaleza, ...fantasia, ...animales, ...mar, ...espacio, ...ciudades, ...cuentos, ...dinos, ...transportes, ...dulces, ...navidad };
 
 export const scenes = SCENES.map((s) => ({ ...s, draw: DRAW[s.id] }));
 export const sceneById = (id) => scenes.find((s) => s.id === id);

@@ -38,6 +38,10 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 <img src="docs/movil-invitar.jpg" alt="Sala en el celular" width="30%">&nbsp;
 <img src="docs/movil-sala.jpg" alt="Carrera en el celular" width="30%">&nbsp;
 <img src="docs/movil-bandeja.jpg" alt="Bandeja de piezas en el celular" width="30%">
+
+<br><br>
+
+<img src="docs/galeria.jpg" alt="Galería para elegir la siguiente imagen" width="49%">&nbsp;<img src="docs/album.jpg" alt="Álbum de imágenes completadas" width="49%">
 </div>
 
 ## 🎮 Modos de juego
@@ -79,6 +83,8 @@ Solo, en carrera o en equipo, con salas en tiempo real sobre Cloudflare.
 - **Votaciones en plena partida** para cambiar el número de piezas o activar y quitar el giro. Pasa con más de la mitad de los conectados y dura 30 segundos. Ni el giro ni el número de piezas borran el avance.
 
 ## 🖼️ Las ilustraciones
+
+<div align="center"><img src="docs/ilustraciones.jpg" alt="Doce de las ilustraciones originales" width="100%"></div>
 
 84 escenas originales dibujadas con código (canvas), en doce categorías: Chile, Naturaleza, Fantasía, Animales, Bajo el mar, Espacio, Ciudades, Cuentos, Dinosaurios, Transportes, Dulces y Navidad. No usan fotos, se ven nítidas a cualquier tamaño y se animan al completar el rompecabezas.
 

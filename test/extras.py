@@ -14,7 +14,7 @@ def html(path): return urllib.request.urlopen(URL + path).read().decode()
 def og(path, prop): return re.search(rf'property="og:{prop}" content="([^"]*)"', html(path)).group(1)
 
 SOLVE = """async () => { const b = document.querySelector('#table').board, s = (t) => new Promise(r => setTimeout(r, t));
-  for (const p of b.pieces) { if (p.fixed) continue; p.tray = false; p.rot = 0; p.x = (p.c + .5) * b.geo.pw; p.y = (p.r + .5) * b.geo.ph; b.settle(p.g); b.changed(); await s(5); } }"""
+  for (const p of b.pieces) { if (p.fixed) continue; p.tray = false; p.rot = 0; p.x = (p.c + .5) * b.geo.pw; p.y = (p.r + .5) * b.geo.ph; b.settle(p.g); b.changed(); await s(90); } }"""
 
 with sync_playwright() as p:
     browser = p.chromium.launch()

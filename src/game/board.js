@@ -130,7 +130,7 @@ export class Board {
   insets() {
     const tray = this.tray && !this.tray.hidden ? this.tray.offsetHeight + 8 : 0;
     const narrow = this.cv.clientWidth < 760;
-    return { top: narrow ? 112 : 78, bottom: this.done ? this.donePadding || 24 : 76 + tray, side: narrow || this.done ? 0 : this.side || 0 };
+    return { top: narrow ? Math.max(112, this.done ? 0 : this.top || 0) : 78, bottom: this.done ? this.donePadding || 24 : 76 + tray, side: narrow || this.done ? 0 : this.side || 0 };
   }
 
   playAspect() {

@@ -68,6 +68,14 @@ export const layer = (g, id, fn) => {
   g.drawImage(c, 0, 0);
 };
 
+const sprites = new Map();
+/** Dibujo pequeño que se repite mucho: se pinta una vez al doble de tamaño y luego se copia. */
+export const sprite = (id, w, h, fn) => {
+  let c = sprites.get(id);
+  if (!c) { c = canvas(w * 2, h * 2); const g = c.getContext("2d"); g.scale(2, 2); fn(g); sprites.set(id, c); }
+  return c;
+};
+
 /* ---------- repartos y partículas ---------- */
 export const scatter = (seed, n, x, y, w, h, fn) => { const R = rng(seed); for (let i = 0; i < n; i++) fn(x + R() * w, y + R() * h, R, i); };
 const wrap = (v, m) => ((v % m) + m) % m;
